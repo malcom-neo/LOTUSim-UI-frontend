@@ -7,7 +7,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-import { Thruster } from '../../../types';
+import { Thruster, waypointLimitsXml } from '../../../types';
 
 export type PhysicsMode = 'aerial' | 'surface' | 'underwater';
 
@@ -93,9 +93,7 @@ export function generateLotusParamXML(params: {
   if (waypointFollower.enabled) {
     const commonLimits = `
       <loop>${waypointFollower.loop}</loop>
-      <linear_acceleration_limit>${waypointFollower.linearAccelLimit}</linear_acceleration_limit>
-      <angular_acceleration_limit>${waypointFollower.angularAccelLimit}</angular_acceleration_limit>
-      <angular_velocity_limit>${waypointFollower.angularVelLimit}</angular_velocity_limit>
+      ${waypointLimitsXml(waypointFollower)}
     `;
     const followers: string[] = [];
 

@@ -15,6 +15,7 @@ import { HomeDashboard } from './components/home/HomeDashboard';
 import InstanceDashboard from './components/instances/InstancesDashboard';
 import { ScenarioDashboard } from './components/scenarios/ScenariosDashboard';
 import { ScenarioEditor } from './components/scenarios/ScenarioEditor';
+import { DatabaseDashboard } from './components/database/DatabaseDashboard';
 import { ToastProvider } from './context/ToastContext';
 import './App.css';
 
@@ -34,6 +35,7 @@ const App: React.FC = () => {
             <Route path="/instances/:name" element={<InstanceDashboard />} />
             <Route path="/scenarios" element={<ScenarioDashboard />} />
             <Route path="/scenarios/:name" element={<ScenarioEditor />} />
+            <Route path="/maps" element={<DatabaseDashboard />} />
 
             {/* TODO: Temp route for quick debugging. Currently only support one instance "" */}
             <Route path="/" element={<HomeDashboard />} />

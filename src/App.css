@@ -62,3 +62,24 @@ body.dark-mode {
   background-repeat: no-repeat;
   display: block;
 }
+
+/* Area names on the map: text only, without Leaflet's tooltip box. */
+.leaflet-tooltip.area-label {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Out of the flow, so the text stays centred when its size changes with the zoom. */
+.area-label span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #0f172a;
+  font-weight: 600;
+  /* Outline, to stay readable on both the street and satellite maps. */
+  text-shadow:
+    0 0 3px #fff,
+    0 0 3px #fff,
+    0 0 3px #fff;
+}

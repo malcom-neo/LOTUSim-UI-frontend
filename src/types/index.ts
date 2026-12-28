@@ -25,6 +25,32 @@ export interface GeoPoint {
   altitude: number;
 }
 
+/** A corner of an area, in degrees. */
+export interface AreaPoint {
+  lat: number;
+  lon: number;
+}
+
+/** A labelled area of interest, as the backend stores it. */
+export interface Area {
+  areaId: number;
+  /** Simulation instance the area belongs to. */
+  instance: string;
+  label: string;
+  /** 0 (free) to 100 (fully occupied), or null when unknown. */
+  occupancy: number | null;
+  polygons: AreaPoint[][];
+}
+
+/** An area as the Maps page lists it, without its polygons. */
+export interface AreaSummary extends Omit<Area, 'instance' | 'polygons'> {
+  /** null for areas saved before areas had an instance: no instance uses them. */
+  instance: string | null;
+  /** UTC, as "YYYY-MM-DD HH:MM:SS". */
+  createdAt: string;
+  polygonCount: number;
+}
+
 export interface SensorSummary {
   name: string;
   type: string;
@@ -173,6 +199,31 @@ export interface WaypointFollowerInterface {
   circle?: { radius: number };
 }
 
+/** Same defaults as LOTUSim's waypoint follower. */
+export const DEFAULT_WAYPOINT_LIMITS = {
+  linearAccelLimit: 0.5, // m/s²
+  angularAccelLimit: 0.01, // rad/s²
+  angularVelLimit: 0.05, // rad/s
+} as const;
+
+/**
+ * The limits as LOTUSim's waypoint follower reads them. It ignores any other element name.
+ * A limit that is not set is left out, so the follower uses its default.
+ */
+export const waypointLimitsXml = (
+  limits: Partial<Record<keyof typeof DEFAULT_WAYPOINT_LIMITS, number>>
+): string =>
+  (
+    [
+      ['linear_accel_limit', limits.linearAccelLimit],
+      ['angular_accel_limit', limits.angularAccelLimit],
+      ['angular_velocities_limits', limits.angularVelLimit],
+    ] as const
+  )
+    .filter(([, value]) => Number.isFinite(value))
+    .map(([element, value]) => `<${element}>${value}</${element}>`)
+    .join('');
+
 export class Agent {
   name: string;
   model: string;
@@ -265,9 +316,7 @@ export class Agent {
     if (wf?.enabled) {
       const limits = `
       <loop>${wf.loop}</loop>
-      <linear_acceleration_limit>${wf.linearAccelLimit}</linear_acceleration_limit>
-      <angular_acceleration_limit>${wf.angularAccelLimit}</angular_acceleration_limit>
-      <angular_velocity_limit>${wf.angularVelLimit}</angular_velocity_limit>
+      ${waypointLimitsXml(wf)}
     `;
       let follower = '';
       if (wf.mode === 'waypoints' && (wf.waypoints?.length ?? 0) > 0) {

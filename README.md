@@ -90,6 +90,8 @@ As part of [`naval-group/LOTUSim`](https://github.com/naval-group/LOTUSim), this
 | Feature | Status |
 |---|---|
 | Home | ✅ Implemented - geographic world map |
+| Areas | ✅ Implemented - right-click the **Home** map and choose **Draw Area** to save one or more shapes under a label, with an optional occupancy. Each area belongs to the simulation instance selected when it was saved and shows only on that instance's map, so drawing needs a running instance |
+| Maps | ✅ Implemented - lists the saved areas of every instance, running or not, with buttons to change an area's label or delete it |
 | Scenarios | ✅ Implemented - create, edit, save, and launch scenarios with multiple vessels, each with different plugins configured per vessel |
 | Models | ✅ Implemented - add/remove/edit models in the database. You can also enter high-level specs. Long term goal: have the UI generate the xdyn/Gazebo/Unity config automatically |
 | Instance | You can chose which running instance of LOTUSim to load. 📋 Planned - launching multiple independent LOTUSim instances from the UI |

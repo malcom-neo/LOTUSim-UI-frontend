@@ -64,6 +64,7 @@ const Header: React.FC<HeaderProps> = ({
     { label: 'Home', onClick: () => goTo('/') },
     { label: 'Models', onClick: () => goTo('/models') },
     { label: 'Scenarios', onClick: () => goTo('/scenarios') },
+    { label: 'Maps', onClick: () => goTo('/maps') },
   ];
 
   return (

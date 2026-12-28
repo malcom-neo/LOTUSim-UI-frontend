@@ -32,12 +32,13 @@ import {
   PhysicsInterface,
   RenderInterface,
   WaypointFollowerInterface,
+  DEFAULT_WAYPOINT_LIMITS,
 } from '../../../types';
 import { getModelInfo, listModels, getDefaults } from '../../../services/api';
 import { PhysicsMode, PhysicsModeConfig, PhysicsConfig, PhysicsModes } from './generateLotusParamXML';
 import { VesselRenderingSection } from './VesselRenderingSection';
 import { VesselPhysicsSection, XDYN_WEBSOCKET, XDYN_DEFAULTS, UNDERWATER_BELOW, AERIAL_ABOVE } from './VesselPhysicsSection';
-import { VesselWaypointSection, WAYPOINT_DEFAULTS } from './VesselWaypointSection';
+import { VesselWaypointSection } from './VesselWaypointSection';
 import { VesselPowerSection } from './VesselPowerSection';
 import { DraftPowerProvider, draftToPowerEntries, entriesToPowerDraft, getPowerError, hasActiveProvider } from './powerUtils';
 import { VesselSensorsSection } from './VesselSensorsSection';
@@ -213,7 +214,11 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
     heading: initialHeadingValue,
     physicsInterface: initialAgent?.physicsInterface,
     renderInterface: initialAgent?.renderInterface,
-    waypointInterface: initialAgent?.waypointInterface,
+    // Scenarios saved before the backend kept the limits have none.
+    waypointInterface: initialAgent?.waypointInterface && {
+      ...DEFAULT_WAYPOINT_LIMITS,
+      ...initialAgent.waypointInterface,
+    },
     sensors: entriesToDraft(initialAgent?.sensors ?? [])
   }));
 
@@ -357,7 +362,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
         ? prev.waypointInterface ?? {
             enabled: true,
             loop: true,
-            ...WAYPOINT_DEFAULTS,
+            ...DEFAULT_WAYPOINT_LIMITS,
             mode: '',
           }
         : undefined,

@@ -27,12 +27,6 @@ import { IconButton } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import { WaypointFollowerState } from './generateLotusParamXML';
 
-export const WAYPOINT_DEFAULTS = {
-  linearAccelLimit: 0.5, // m/s²
-  angularAccelLimit: 0.1, // rad/s²
-  angularVelLimit: 0.3, // rad/s (about 17°/s)
-};
-
 interface VesselWaypointSectionProps {
   state: WaypointFollowerState | undefined;
   onChange: (patch: Partial<WaypointFollowerState>) => void;
@@ -68,6 +62,34 @@ export const VesselWaypointSection: React.FC<VesselWaypointSectionProps> = ({
             />
           }
           label="Loop"
+          sx={{ mt: 2 }}
+        />
+
+        <TextField
+          type="number"
+          label="Linear Acceleration Limit (m/s²)"
+          value={state.linearAccelLimit}
+          onChange={(e) => onChange({ linearAccelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 keeps the vessel at its minimum speed"
+          fullWidth
+          sx={{ mt: 2 }}
+        />
+        <TextField
+          type="number"
+          label="Angular Acceleration Limit (rad/s²)"
+          value={state.angularAccelLimit}
+          onChange={(e) => onChange({ angularAccelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 stops the vessel from turning"
+          fullWidth
+          sx={{ mt: 2 }}
+        />
+        <TextField
+          type="number"
+          label="Angular Velocity Limit (rad/s)"
+          value={state.angularVelLimit}
+          onChange={(e) => onChange({ angularVelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 stops the vessel from turning"
+          fullWidth
           sx={{ mt: 2 }}
         />
 
