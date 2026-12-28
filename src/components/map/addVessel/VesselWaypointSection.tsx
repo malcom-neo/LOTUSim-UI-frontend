@@ -70,6 +70,7 @@ export const VesselWaypointSection: React.FC<VesselWaypointSectionProps> = ({
           label="Linear Acceleration Limit (m/s²)"
           value={state.linearAccelLimit}
           onChange={(e) => onChange({ linearAccelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 keeps the vessel at its minimum speed"
           fullWidth
           sx={{ mt: 2 }}
         />
@@ -78,6 +79,7 @@ export const VesselWaypointSection: React.FC<VesselWaypointSectionProps> = ({
           label="Angular Acceleration Limit (rad/s²)"
           value={state.angularAccelLimit}
           onChange={(e) => onChange({ angularAccelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 stops the vessel from turning"
           fullWidth
           sx={{ mt: 2 }}
         />
@@ -86,6 +88,7 @@ export const VesselWaypointSection: React.FC<VesselWaypointSectionProps> = ({
           label="Angular Velocity Limit (rad/s)"
           value={state.angularVelLimit}
           onChange={(e) => onChange({ angularVelLimit: parseFloat(e.target.value) || 0 })}
+          helperText="0 stops the vessel from turning"
           fullWidth
           sx={{ mt: 2 }}
         />

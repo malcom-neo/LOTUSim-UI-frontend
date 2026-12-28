@@ -23,7 +23,7 @@
  */
 
 import axios from 'axios';
-import { VesselPosition, MASCmd, Scenario, GeoPoint, Agent } from '../types';
+import { VesselPosition, MASCmd, Scenario, GeoPoint, Agent, Area, AreaSummary } from '../types';
 
 const DEFAULT_PORT = 5000;
 
@@ -464,5 +464,95 @@ export const stopScenario = async (instance: string): Promise<boolean> => {
     console.error(`Error stopping scenario on instance '${instance}':`, error);
     const detail = error instanceof Error ? error.message : 'Unknown error';
     throw new Error(`Failed to stop scenario: ${detail}`);
+  }
+};
+
+/**
+ * ************************************************************************************
+ * *********************************   AREA APIs   ************************************
+ * ************************************************************************************
+ *
+ * Labelled areas of interest drawn on the map. Each belongs to one simulation instance.
+ */
+
+const areaErrorDetail = (error: unknown): string => {
+  const responseMessage =
+    axios.isAxiosError(error) && (error.response?.data as { message?: string })?.message;
+  return responseMessage || (error instanceof Error ? error.message : 'Unknown error');
+};
+
+/**
+ * GET /areas
+ * Returns the saved areas of every instance, without their polygons, newest first.
+ */
+export const listAreaSummaries = async (): Promise<AreaSummary[]> => {
+  try {
+    const response = await axios.get<{ success: boolean; count: number; areas: AreaSummary[] }>(
+      `http://${currentIp}:${currentPort}/areas`
+    );
+    return response.data.areas;
+  } catch (error) {
+    console.error('Error fetching areas:', error);
+    throw new Error(`Failed to load areas: ${areaErrorDetail(error)}`);
+  }
+};
+
+/**
+ * GET /areas?instance=<name>&polygons=true
+ * Returns the instance's saved areas with their polygons, newest first.
+ */
+export const listAreas = async (instance: string): Promise<Area[]> => {
+  try {
+    const response = await axios.get<{ success: boolean; count: number; areas: Area[] }>(
+      `http://${currentIp}:${currentPort}/areas`,
+      { params: { instance, polygons: 'true' } }
+    );
+    return response.data.areas;
+  } catch (error) {
+    console.error('Error fetching areas:', error);
+    throw new Error(`Failed to load areas: ${areaErrorDetail(error)}`);
+  }
+};
+
+/**
+ * POST /areas
+ * Saves an area and returns it with the id the backend gave it.
+ */
+export const createArea = async (area: Omit<Area, 'areaId'>): Promise<Area> => {
+  try {
+    const response = await axios.post<{ success: boolean; areaId: number }>(
+      `http://${currentIp}:${currentPort}/areas`,
+      area
+    );
+    return { ...area, areaId: response.data.areaId };
+  } catch (error) {
+    console.error('Error saving area:', error);
+    throw new Error(`Failed to save area: ${areaErrorDetail(error)}`);
+  }
+};
+
+/**
+ * PATCH /areas/:id
+ * Changes the area's label.
+ */
+export const renameArea = async (areaId: number, label: string): Promise<void> => {
+  try {
+    await axios.patch(`http://${currentIp}:${currentPort}/areas/${areaId}`, { label });
+  } catch (error) {
+    console.error('Error renaming area:', error);
+    throw new Error(`Failed to rename area: ${areaErrorDetail(error)}`);
+  }
+};
+
+/**
+ * DELETE /areas/:id
+ * Deletes the area and its polygons.
+ */
+export const deleteArea = async (areaId: number): Promise<void> => {
+  try {
+    await axios.delete(`http://${currentIp}:${currentPort}/areas/${areaId}`);
+  } catch (error) {
+    console.error('Error deleting area:', error);
+    throw new Error(`Failed to delete area: ${areaErrorDetail(error)}`);
   }
 };

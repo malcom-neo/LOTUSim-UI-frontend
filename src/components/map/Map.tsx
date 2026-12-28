@@ -22,6 +22,7 @@
  * - Displays vessels as markers (`VesselMarkerComponent`).
  * - Supports right-click context menu to add new vessels.
  * - Integrates `AddVesselMenu` dialog for vessel configuration.
+ * - Shows saved areas, and lets the user draw and save new ones.
  *
  */
 
@@ -30,8 +31,10 @@ import { MapContainer, TileLayer, LayersControl, useMapEvent, useMap, Polyline }
 import type L from 'leaflet';
 import { Fab, Box, Typography } from '@mui/material';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
+import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
+import UndoIcon from '@mui/icons-material/Undo';
 import { getVesselTrailColor } from './MapMarker';
 
 const FlyToController: React.FC<{ target: [number, number] | null }> = ({ target }) => {
@@ -42,11 +45,22 @@ const FlyToController: React.FC<{ target: [number, number] | null }> = ({ target
   return null;
 };
 
-import { VesselPosition, Agent } from '../../types';
+import { VesselPosition, Agent, Area } from '../../types';
 import { VesselMarkerComponent } from './MapMarker';
 import { AddVesselMenu } from './addVessel';
 import { MapContextMenu } from './MapContextMenu';
 import { WaypointMapLayer } from './WaypointMapLayer';
+import { AreaLayer } from './AreaLayer';
+import { AreaDrawLayer } from './AreaDrawLayer';
+import { SaveAreaDialog } from './SaveAreaDialog';
+import {
+  addCorner,
+  isCompleteShape,
+  LatLng,
+  toAreaPolygon,
+  toAreaPolygons,
+  undoCorner,
+} from './areaUtils';
 import 'leaflet/dist/leaflet.css';
 import '../../App.css';
 
@@ -56,11 +70,15 @@ interface MapProps {
   center?: [number, number];
   zoom?: number;
   VesselPosition: Map<string, VesselPosition>;
-  addVesselFn: (agent: Agent) => void;
+  /** Without it, the map does not offer to add vessels. */
+  addVesselFn?: (agent: Agent) => void;
   removeVesselFn?: (vesselName: string) => void;
   flyTo?: [number, number] | null;
   onWaypointPickModeChange?: (active: boolean) => void;
   trails?: Map<string, [number, number][]>;
+  areas?: Area[];
+  /** Resolves to true once saved. Without it, the map does not offer to draw areas. */
+  onSaveArea?: (area: Omit<Area, 'areaId' | 'instance'>) => Promise<boolean>;
 }
 
 type WaypointPickData = {
@@ -86,6 +104,8 @@ export const Map = forwardRef<MapHandle, MapProps>(({
   flyTo,
   onWaypointPickModeChange,
   trails,
+  areas,
+  onSaveArea,
 }, ref) => {
   const [currentZoom, setCurrentZoom] = useState(zoom);
 
@@ -102,6 +122,13 @@ export const Map = forwardRef<MapHandle, MapProps>(({
   const [mouseCoords, setMouseCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [waypointPickData, setWaypointPickData] = useState<WaypointPickData | null>(null);
   const [isPlacingWaypoint, setIsPlacingWaypoint] = useState(false);
+
+  // Shapes of the area being drawn, the last one in progress; null when not drawing.
+  const [areaDraft, setAreaDraft] = useState<LatLng[][] | null>(null);
+  const [isSaveAreaOpen, setIsSaveAreaOpen] = useState(false);
+  const isDrawingArea = areaDraft !== null;
+  const areaPolygons = areaDraft && toAreaPolygons(areaDraft);
+  const currentShape = areaDraft?.[areaDraft.length - 1] ?? [];
 
   const handleEnterWaypointPickMode = (
     initialWaypoints: { lat: number; lng: number }[],
@@ -130,13 +157,30 @@ export const Map = forwardRef<MapHandle, MapProps>(({
     setContextMenuPosition(null);
   };
 
+  const startDrawingArea = () => {
+    setAreaDraft([[]]);
+    setContextMenuPosition(null);
+  };
+
+  const stopDrawingArea = () => {
+    setAreaDraft(null);
+    setIsSaveAreaOpen(false);
+  };
+
+  const saveArea = async (label: string, occupancy: number | null): Promise<boolean> => {
+    if (!onSaveArea || !areaPolygons) return false;
+    const saved = await onSaveArea({ label, occupancy, polygons: areaPolygons });
+    if (saved) stopDrawingArea();
+    return saved;
+  };
+
   const closeAddVesselMenu = () => {
     setIsAddVesselMenuOpen(false);
     setContextMenuPosition(null);
   };
 
   const addVessel = (agent: Agent) => {
-    addVesselFn(agent);
+    addVesselFn?.(agent);
     closeAddVesselMenu();
   };
 
@@ -144,9 +188,9 @@ export const Map = forwardRef<MapHandle, MapProps>(({
     const map = useMap();
     useEffect(() => {
       const container = map.getContainer();
-      container.style.cursor = isPlacingWaypoint ? 'crosshair' : '';
+      container.style.cursor = isPlacingWaypoint || isDrawingArea ? 'crosshair' : '';
       return () => { container.style.cursor = ''; };
-    }, [isPlacingWaypoint, map]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [isPlacingWaypoint, isDrawingArea, map]); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   };
 
@@ -192,7 +236,8 @@ export const Map = forwardRef<MapHandle, MapProps>(({
 
   const MapRightClickHandler = () => {
     useMapEvent('contextmenu', (e: L.LeafletMouseEvent) => {
-      if (waypointPickData) return;
+      if (waypointPickData || isDrawingArea) return;
+      if (!addVesselFn && !onSaveArea) return; // the menu would only offer Cancel
       const mapBounds = mapRef.current?.getBoundingClientRect();
       if (mapBounds) {
         setClickedLatLng(e.latlng);
@@ -247,6 +292,13 @@ export const Map = forwardRef<MapHandle, MapProps>(({
         <HeadingDragHandler />
         <MapRightClickHandler />
         <MouseCoordinates />
+        {areas && <AreaLayer areas={areas} zoomLevel={currentZoom} />}
+        {areaDraft && (
+          <AreaDrawLayer
+            shapes={areaDraft}
+            onAddCorner={(corner) => setAreaDraft((prev) => prev && addCorner(prev, corner))}
+          />
+        )}
         {waypointPickData && (
           <WaypointMapLayer
             waypoints={waypointPickData.waypoints}
@@ -288,7 +340,8 @@ export const Map = forwardRef<MapHandle, MapProps>(({
         {contextMenuPosition && (
           <MapContextMenu
             position={contextMenuPosition}
-            onAdd={openAddVesselMenu}
+            onAdd={addVesselFn ? openAddVesselMenu : undefined}
+            onDrawArea={onSaveArea ? startDrawingArea : undefined}
             onClose={handleCloseContextMenu}
           />
         )}
@@ -345,6 +398,83 @@ export const Map = forwardRef<MapHandle, MapProps>(({
         >
           Click on the map to place waypoint
         </div>
+      )}
+
+      {areaDraft && (
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 1,
+            zIndex: 1000,
+          }}
+        >
+          <Typography
+            variant="body2"
+            sx={{
+              background: 'rgba(15, 23, 42, 0.85)',
+              color: '#e2e8f0',
+              px: 2,
+              py: 0.75,
+              borderRadius: 10,
+              pointerEvents: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {toAreaPolygon(currentShape)
+              ? `Shape ${areaDraft.length}: click on the map to add corners (${currentShape.length})`
+              : 'An area cannot cross 180° longitude. Undo the last corner.'}
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Fab
+              variant="extended"
+              size="small"
+              onClick={() => setAreaDraft((prev) => prev && undoCorner(prev))}
+              disabled={areaDraft.length === 1 && currentShape.length === 0}
+            >
+              <UndoIcon sx={{ mr: 0.5 }} />
+              Undo
+            </Fab>
+            <Fab
+              variant="extended"
+              size="small"
+              color="primary"
+              onClick={() => setAreaDraft((prev) => prev && [...prev, []])}
+              disabled={!isCompleteShape(currentShape)}
+              sx={{ whiteSpace: 'nowrap' }}
+            >
+              <AddIcon sx={{ mr: 0.5 }} />
+              Add shape
+            </Fab>
+            <Fab
+              variant="extended"
+              size="small"
+              color="success"
+              onClick={() => setIsSaveAreaOpen(true)}
+              disabled={!areaPolygons}
+            >
+              <CheckIcon sx={{ mr: 0.5 }} />
+              Finish
+            </Fab>
+            <Fab variant="extended" size="small" onClick={stopDrawingArea}>
+              <CloseIcon sx={{ mr: 0.5 }} />
+              Cancel
+            </Fab>
+          </Box>
+        </Box>
+      )}
+
+      {isDrawingArea && (
+        <SaveAreaDialog
+          open={isSaveAreaOpen}
+          onClose={() => setIsSaveAreaOpen(false)}
+          onSave={saveArea}
+        />
       )}
 
       {waypointPickData && (

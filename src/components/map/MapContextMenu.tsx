@@ -19,7 +19,8 @@
  * Features:
  * - Appears at the clicked map position (absolute placement).
  * - Options:
- *    - Add Vessel → Opens the AddVesselMenu dialog.
+ *    - Add Vessel → Opens the AddVesselMenu dialog (only where vessels can be added).
+ *    - Draw Area → Starts drawing an area (only where areas can be saved).
  *    - Cancel → Closes the context menu.
  * - Closes automatically when clicking away (ClickAwayListener).
  *
@@ -37,7 +38,8 @@ import {
 
 interface Props {
   position: { x: number; y: number };
-  onAdd: () => void;
+  onAdd?: () => void;
+  onDrawArea?: () => void;
   onClose: () => void;
 }
 
@@ -47,18 +49,27 @@ interface Props {
  * Renders a Material-UI Paper with menu options for adding a vessel or cancelling.
  * Positioned absolutely at the clicked location on the map.
  */
-export const MapContextMenu: React.FC<Props> = ({ position, onAdd, onClose }) => (
+export const MapContextMenu: React.FC<Props> = ({ position, onAdd, onDrawArea, onClose }) => (
   <ClickAwayListener onClickAway={onClose}>
     <Paper
       elevation={3}
       style={{ position: 'absolute', top: position.y, left: position.x, zIndex: 1000 }}
     >
       <List component="nav">
-        <ListItem>
-          <ListItemButton onClick={onAdd}>
-            <ListItemText primary="Add Vessel" />
-          </ListItemButton>
-        </ListItem>
+        {onAdd && (
+          <ListItem>
+            <ListItemButton onClick={onAdd}>
+              <ListItemText primary="Add Vessel" />
+            </ListItemButton>
+          </ListItem>
+        )}
+        {onDrawArea && (
+          <ListItem>
+            <ListItemButton onClick={onDrawArea}>
+              <ListItemText primary="Draw Area" />
+            </ListItemButton>
+          </ListItem>
+        )}
         <ListItem>
           <ListItemButton onClick={onClose}>
             <ListItemText primary="Cancel" />

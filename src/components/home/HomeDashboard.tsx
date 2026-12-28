@@ -21,6 +21,7 @@
  * - Fetches available scenarios and instances from the backend.
  * - Manages WebSocket connection to receive real-time `VesselPosition`.
  * - Supports spawning vessels on selected instances.
+ * - Shows the selected instance's saved areas on the map, and saves newly drawn ones.
  *
  */
 
@@ -29,10 +30,18 @@ import { Map as MapComponent } from '../map/Map';
 import React, { useState } from 'react';
 import { Box } from '@mui/material';
 import SideBar from './Sidebar';
-import { listScenarios, listInstances, sendMASCommand, saveInstance, getRunningScenario } from '../../services/api';
+import {
+  listScenarios,
+  listInstances,
+  sendMASCommand,
+  saveInstance,
+  getRunningScenario,
+  listAreas,
+  createArea,
+} from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { WebSocketClient } from '../../services/websocketClient';
-import { Agent, DiagnosticLog, LogWebSocketMessage, MASCmd, VesselPosition } from '../../types';
+import { Agent, Area, DiagnosticLog, LogWebSocketMessage, MASCmd, VesselPosition } from '../../types';
 import { LogPanel } from './LogPanel';
 
 /**
@@ -78,6 +87,7 @@ export const HomeDashboard: React.FC = () => {
   const [selectedScenario, setSelectedScenario] = useState<string>('');
 
   const [trails, setTrails] = useState<Map<string, [number, number][]>>(new Map());
+  const [areas, setAreas] = useState<Area[]>([]);
 
   /**
    * Updates the vessel data state when new data is received from the WebSocket.
@@ -145,6 +155,25 @@ export const HomeDashboard: React.FC = () => {
       .catch(() => { if (!cancelled) setSelectedScenario(''); });
     return () => { cancelled = true; };
   }, [selectedInstance]);
+
+  // Each instance has its own areas.
+  React.useEffect(() => {
+    if (!selectedInstance) return;
+    let cancelled = false;
+    listAreas(selectedInstance)
+      .then((loaded) => { if (!cancelled) setAreas(loaded); })
+      .catch((err) => {
+        if (!cancelled) showError(err instanceof Error ? err.message : 'Failed to load areas');
+      });
+    return () => { cancelled = true; };
+  }, [selectedInstance, showError]);
+
+  // Hides the previous instance's areas at once when switching, and an area whose save
+  // finishes after the switch.
+  const instanceAreas = React.useMemo(
+    () => areas.filter((area) => area.instance === selectedInstance),
+    [areas, selectedInstance]
+  );
 
   React.useEffect(() => {
     const saved = localStorage.getItem('mapCenter');
@@ -244,6 +273,18 @@ export const HomeDashboard: React.FC = () => {
     }
   };
 
+  /** Saves a drawn area for the selected instance. Returns false if the backend refused it. */
+  const saveArea = async (area: Omit<Area, 'areaId' | 'instance'>): Promise<boolean> => {
+    try {
+      const saved = await createArea({ ...area, instance: selectedInstance });
+      setAreas((prev) => [saved, ...prev]);
+      return true;
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Failed to save area');
+      return false;
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
       <Header title="Lotusim" />
@@ -269,9 +310,11 @@ export const HomeDashboard: React.FC = () => {
             {...mapSettings}
             VesselPosition={VesselPosition}
             trails={trails}
-            addVesselFn={spawnVessel}
+            addVesselFn={selectedInstance ? spawnVessel : undefined}
             removeVesselFn={deleteVessel}
             flyTo={flyTo}
+            areas={instanceAreas}
+            onSaveArea={selectedInstance ? saveArea : undefined}
           />
         </Box>
         <LogPanel logs={logs} onClear={() => setLogs({})} />

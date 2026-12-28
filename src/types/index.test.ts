@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 import { describe, it, expect } from 'vitest';
-import { radToDeg } from './index';
+import { Agent, radToDeg, waypointLimitsXml } from './index';
 
 describe('radToDeg', () => {
   it('converts 0 radians to 0 degrees', () => {
@@ -29,5 +29,42 @@ describe('radToDeg', () => {
 
   it('converts negative radians', () => {
     expect(radToDeg(-Math.PI)).toBeCloseTo(-180);
+  });
+});
+
+describe('waypointLimitsXml', () => {
+  it('uses the element names the waypoint follower reads', () => {
+    expect(
+      waypointLimitsXml({ linearAccelLimit: 0.8, angularAccelLimit: 0.05, angularVelLimit: 0 })
+    ).toBe(
+      '<linear_accel_limit>0.8</linear_accel_limit>' +
+        '<angular_accel_limit>0.05</angular_accel_limit>' +
+        '<angular_velocities_limits>0</angular_velocities_limits>'
+    );
+  });
+
+  it('leaves out limits that are not set', () => {
+    expect(waypointLimitsXml({ linearAccelLimit: NaN })).toBe('');
+  });
+
+  it('is part of the follower of a spawned vessel', () => {
+    const xml = new Agent({
+      name: 'v1',
+      model: 'lrauv',
+      position: { latitude: 0, longitude: 0, altitude: 0 },
+      heading: 0,
+      waypointInterface: {
+        enabled: true,
+        loop: true,
+        linearAccelLimit: 0.8,
+        angularAccelLimit: 0.05,
+        angularVelLimit: 0.1,
+        mode: 'circle',
+        circle: { radius: 9 },
+      },
+    }).generateLotusParamXML();
+    expect(xml).toContain(
+      '<follower><loop>true</loop><linear_accel_limit>0.8</linear_accel_limit>'
+    );
   });
 });

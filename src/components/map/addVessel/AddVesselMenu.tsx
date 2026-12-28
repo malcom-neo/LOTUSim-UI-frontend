@@ -32,6 +32,7 @@ import {
   PhysicsInterface,
   RenderInterface,
   WaypointFollowerInterface,
+  DEFAULT_WAYPOINT_LIMITS,
 } from '../../../types';
 import { listModels } from '../../../services/api';
 import { PhysicsMode, PhysicsModeConfig, PhysicsConfig, PhysicsModes } from './generateLotusParamXML';
@@ -168,7 +169,11 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
     heading: initialAgent?.heading ?? initialHeading,
     physicsInterface: initialAgent?.physicsInterface,
     renderInterface: initialAgent?.renderInterface,
-    waypointInterface: initialAgent?.waypointInterface ,
+    // Scenarios saved before the backend kept the limits have none.
+    waypointInterface: initialAgent?.waypointInterface && {
+      ...DEFAULT_WAYPOINT_LIMITS,
+      ...initialAgent.waypointInterface,
+    },
   }));
 
   useEffect(() => {
@@ -251,9 +256,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
         ? prev.waypointInterface ?? {
             enabled: true,
             loop: true,
-            linearAccelLimit: 0,
-            angularAccelLimit: 0,
-            angularVelLimit: 0,
+            ...DEFAULT_WAYPOINT_LIMITS,
             mode: '',
           }
         : undefined,
