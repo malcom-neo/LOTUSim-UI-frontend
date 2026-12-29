@@ -64,20 +64,18 @@ export function useScenarioEditor(rawName: string | undefined, initial: InitialV
     const load = async () => {
       try {
         const scenario = await getScenario(filename);
-        if (scenario) {
-          setName(scenario.name || '');
-          setDescription(scenario.description || '');
-          setVersion(scenario.version || '');
-          setTags(scenario.tags || []);
-          setAuthor(scenario.author || '');
-          setTimeOfDay(scenario.timeOfDay || '');
-          setDate(scenario.date || '');
-          if (scenario.referencePosition) setReferencePosition(scenario.referencePosition);
-          const agentMap = new Map<string, Agent>(
-            Array.from(scenario.agents.entries()).map(([key, agent]) => [key, Agent.from({ ...agent, name: key })])
-          );
-          setAgents(agentMap);
-        }
+        setName(scenario.name || '');
+        setDescription(scenario.description || '');
+        setVersion(scenario.version || '');
+        setTags(scenario.tags || []);
+        setAuthor(scenario.author || '');
+        setTimeOfDay(scenario.timeOfDay || '');
+        setDate(scenario.date || '');
+        if (scenario.referencePosition) setReferencePosition(scenario.referencePosition);
+        const agentMap = new Map<string, Agent>(
+          Array.from(scenario.agents.entries()).map(([key, agent]) => [key, Agent.from({ ...agent, name: key })])
+        );
+        setAgents(agentMap);
       } catch {
         setError('Failed to load scenario.');
       } finally {
@@ -116,15 +114,13 @@ export function useScenarioEditor(rawName: string | undefined, initial: InitialV
         version,
         tags,
       };
-      let ok;
       if (!isSaved) {
-        ok = await createScenario(payload);
-        if (ok) setIsSaved(true);
+        await createScenario(payload);
+        setIsSaved(true);
       } else {
-        ok = await updateScenario(filename, payload);
+        await updateScenario(filename, payload);
       }
-      if (!ok) setError('Failed to save scenario.');
-      else navigate('/scenarios');
+      navigate('/scenarios');
     } catch {
       setError('Failed to save scenario.');
     } finally {

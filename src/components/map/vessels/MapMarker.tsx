@@ -26,7 +26,7 @@
  */
 
 import React, { useMemo } from 'react';
-import { VesselPosition } from '../../types';
+import { VesselPosition } from '../../../types';
 import { Marker, Popup } from 'react-leaflet';
 import { divIcon } from 'leaflet';
 

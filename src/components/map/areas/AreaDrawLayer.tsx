@@ -15,7 +15,7 @@
 import React, { useEffect } from 'react';
 import { CircleMarker, Polygon, Polyline, useMap, useMapEvent } from 'react-leaflet';
 import type { LeafletMouseEvent } from 'leaflet';
-import { LatLng } from './areaUtils';
+import { LatLng } from '../shared';
 
 interface AreaDrawLayerProps {
   shapes: LatLng[][];

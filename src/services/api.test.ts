@@ -21,6 +21,10 @@ import {
   getAddress,
   saveInstance,
   getInstance,
+  saveMapCenter,
+  loadMapCenter,
+  startScenario,
+  sendMASCommand,
   listAreas,
   listAreaSummaries,
   createArea,
@@ -49,6 +53,65 @@ describe('address helpers', () => {
   it('saves and retrieves instance', () => {
     saveInstance('my-instance');
     expect(getInstance()).toBe('my-instance');
+  });
+
+  it('sends requests to the saved address', async () => {
+    saveAddress('192.168.1.1', 8080);
+    mockedAxios.get = vi.fn().mockResolvedValue({ data: { scenarios: [] } });
+    await listScenarios();
+    expect(mockedAxios.get).toHaveBeenCalledWith('http://192.168.1.1:8080/scenarios');
+  });
+});
+
+describe('map centre', () => {
+  it('saves and loads the centre', () => {
+    saveMapCenter([1.5, 103.5]);
+    expect(loadMapCenter()).toEqual([1.5, 103.5]);
+  });
+
+  it('is null when nothing or something unreadable is saved', () => {
+    expect(loadMapCenter()).toBeNull();
+    localStorage.setItem('mapCenter', '{not json');
+    expect(loadMapCenter()).toBeNull();
+    localStorage.setItem('mapCenter', '["a", 1]');
+    expect(loadMapCenter()).toBeNull();
+  });
+});
+
+describe('errors', () => {
+  it("reports the backend's message when it sent one", async () => {
+    const error = Object.assign(new Error('Request failed with status code 400'), {
+      response: { data: { message: 'Scenario not found' } },
+    });
+    // Only this error is an Axios one, so other tests keep the plain-Error path.
+    mockedAxios.isAxiosError = vi.fn(
+      (e: unknown) => e === error
+    ) as unknown as typeof mockedAxios.isAxiosError;
+    mockedAxios.post = vi.fn().mockRejectedValue(error);
+    await expect(startScenario('alpha', 'missing')).rejects.toThrow(
+      'Failed to start scenario: Scenario not found'
+    );
+  });
+
+  it('rejects without a request when no instance is given', async () => {
+    await expect(sendMASCommand('', { cmdType: 1, vesselName: 'v' })).rejects.toThrow(
+      'Instance is required'
+    );
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('startScenario', () => {
+  it("remembers the scenario's reference position as the map centre", async () => {
+    mockedAxios.post = vi.fn().mockResolvedValue({
+      data: { success: true, message: 'ok', referencePosition: { latitude: 2, longitude: 104, altitude: 0 } },
+    });
+    await startScenario('alpha', 'harbour');
+    expect(mockedAxios.post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/instance\/alpha\/start-scenario$/),
+      { scenario_name: 'harbour' }
+    );
+    expect(loadMapCenter()).toEqual([2, 104]);
   });
 });
 
@@ -80,25 +143,34 @@ describe('createScenario', () => {
     expect(result).toEqual(mockResponse);
   });
 
-  it('returns null on error', async () => {
+  it('throws on error', async () => {
     mockedAxios.post = vi.fn().mockRejectedValue(new Error('Network error'));
-    const result = await createScenario({ name: 'test-scenario' });
-    expect(result).toBeNull();
+    await expect(createScenario({ name: 'test-scenario' })).rejects.toThrow(
+      'Failed to create scenario: Network error'
+    );
   });
 });
 
 describe('deleteScenario', () => {
-  it('returns true on successful deletion', async () => {
+  it('resolves on successful deletion', async () => {
     mockedAxios.delete = vi.fn().mockResolvedValue({ status: 200, data: { success: true } });
-    const result = await deleteScenario('my-scenario');
-    expect(result).toBe(true);
+    await expect(deleteScenario('my-scenario')).resolves.toBeUndefined();
     expect(mockedAxios.delete).toHaveBeenCalledWith(expect.stringContaining('/scenario/my-scenario'));
   });
 
-  it('returns false on error', async () => {
+  it('throws when the server refuses', async () => {
+    mockedAxios.delete = vi.fn().mockResolvedValue({
+      status: 200,
+      data: { success: false, message: 'in use' },
+    });
+    await expect(deleteScenario('busy')).rejects.toThrow("Failed to delete scenario 'busy': in use");
+  });
+
+  it('throws on error', async () => {
     mockedAxios.delete = vi.fn().mockRejectedValue(new Error('Not found'));
-    const result = await deleteScenario('missing');
-    expect(result).toBe(false);
+    await expect(deleteScenario('missing')).rejects.toThrow(
+      "Failed to delete scenario 'missing': Not found"
+    );
   });
 });
 
@@ -133,10 +205,11 @@ describe('getScenario', () => {
     expect(result!.agents.size).toBe(0);
   });
 
-  it('returns null on error', async () => {
+  it('throws on error', async () => {
     mockedAxios.get = vi.fn().mockRejectedValue(new Error('Not found'));
-    const result = await getScenario('missing');
-    expect(result).toBeNull();
+    await expect(getScenario('missing')).rejects.toThrow(
+      "Failed to fetch scenario 'missing': Not found"
+    );
   });
 });
 
@@ -163,10 +236,9 @@ describe('listModels', () => {
     expect(result).toEqual(['usv_model']);
   });
 
-  it('returns empty array on error', async () => {
+  it('throws on error', async () => {
     mockedAxios.get = vi.fn().mockRejectedValue(new Error('Network error'));
-    const result = await listModels();
-    expect(result).toEqual([]);
+    await expect(listModels()).rejects.toThrow('Failed to fetch models: Network error');
   });
 });
 
@@ -174,14 +246,14 @@ describe('listModels', () => {
 describe('deleteModel', () => {
   it('sends the name in the path, encoded', async () => {
     mockedAxios.delete.mockResolvedValueOnce({ status: 200, data: { success: true } });
-    expect(await deleteModel('my ship')).toBe(true);
+    await expect(deleteModel('my ship')).resolves.toBeUndefined();
     expect(mockedAxios.delete).toHaveBeenCalledWith(expect.stringMatching(/\/model\/my%20ship$/));
   });
 });
 
-it('returns false on error', async () => {
+it('deleteModel throws on error', async () => {
   mockedAxios.delete = vi.fn().mockRejectedValue(new Error('Not found'));
-  expect(await deleteModel('missing')).toBe(false);
+  await expect(deleteModel('missing')).rejects.toThrow("Failed to delete model 'missing': Not found");
 });
 
 it('encodes slashes so the name stays a single path segment', async () => {

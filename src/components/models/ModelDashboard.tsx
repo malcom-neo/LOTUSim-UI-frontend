@@ -61,12 +61,8 @@ const ModelDashboard: React.FC = () => {
   const handleDelete = async (modelName: string) => {
     console.log('Delete called');
     try {
-      const result = await deleteModel(modelName);
-      if (result) {
-        setRefreshFlag((prev) => !prev);
-      } else {
-        throw new Error('Failed to delete');
-      }
+      await deleteModel(modelName);
+      setRefreshFlag((prev) => !prev);
     } catch (err) {
       console.error(`Error deleting model "${modelName}":`, err);
     }

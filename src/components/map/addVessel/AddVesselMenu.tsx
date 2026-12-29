@@ -24,71 +24,19 @@ import {
   SelectChangeEvent,
 } from '@mui/material';
 import Grid from '@mui/material/Grid2';
-import {
-  Agent,
-  DomainType,
-  GeoPoint,
-  LotusimDefaults,
-  PhysicsInterface,
-  RenderInterface,
-  WaypointFollowerInterface,
-  DEFAULT_WAYPOINT_LIMITS,
-} from '../../../types';
-import { getModelInfo, listModels, getDefaults } from '../../../services/api';
-import { PhysicsMode, PhysicsModeConfig, PhysicsConfig, PhysicsModes } from './generateLotusParamXML';
+import { Agent, LotusimDefaults } from '../../../types';
+import { getDefaults, listModels } from '../../../services/api';
+import { POSITION_FIELDS, PositionField, PositionText, useAgentDraft } from './useAgentDraft';
 import { VesselRenderingSection } from './VesselRenderingSection';
-import { VesselPhysicsSection, XDYN_WEBSOCKET, XDYN_DEFAULTS, UNDERWATER_BELOW, AERIAL_ABOVE } from './VesselPhysicsSection';
+import { VesselPhysicsSection } from './VesselPhysicsSection';
 import { VesselWaypointSection } from './VesselWaypointSection';
 import { VesselPowerSection } from './VesselPowerSection';
-import { DraftPowerProvider, draftToPowerEntries, entriesToPowerDraft, getPowerError, hasActiveProvider } from './powerUtils';
+import { getPowerError, hasActiveProvider } from './powerUtils';
 import { VesselSensorsSection } from './VesselSensorsSection';
-import { DraftSensor, getSensorsError, draftToEntries, entriesToDraft } from './sensorUtils';
-
-type AgentDraft = {
-  name: string;
-  model: string;
-  position: GeoPoint;
-  heading: number;
-  physicsInterface?: PhysicsInterface;
-  renderInterface?: RenderInterface;
-  waypointInterface?: WaypointFollowerInterface;
-  sensors: DraftSensor[];
-  power?: DraftPowerProvider[];
-};
-
-type PositionField = keyof GeoPoint | 'heading';
-type PositionText = Record<PositionField, string>;
-const POSITION_FIELDS: PositionField[] = ['latitude', 'longitude', 'altitude', 'heading'];
-
-const MAX_DECIMALS = 4;
-const NUMBER_INPUT_RE = /^-?\d*\.?\d*$/; //to validate input
-
-const roundToMaxDecimals = (n: number) => Number(n.toFixed(MAX_DECIMALS));
-
-const toNumber = (text: string) => {
-  const n = parseFloat(text);
-  return isNaN(n) ? 0 : n;
-};
+import { getSensorsError } from './sensorUtils';
 
 const NAME_TAKEN_MESSAGE = 'Vessel name already taken, choose something else';
 const normalizeName = (name: string) => name.trim().toLowerCase();
-
-const domainFromAltitude = (altitude: number): DomainType =>
-  altitude < UNDERWATER_BELOW
-    ? DomainType.Underwater
-    : altitude > AERIAL_ABOVE
-      ? DomainType.Aerial
-      : DomainType.Surface;
-
-// initial domain selection logic: if only one domain is enabled, use that; if multiple are enabled,
-// pick based on altitude; if none are enabled, default to Surface
-const pickInitDomain = (enabled: DomainType[], altitude: number, current?: DomainType): DomainType => {
-  if (enabled.length === 0) return current ?? DomainType.Surface;
-  if (enabled.length === 1) return enabled[0];
-  const expected = domainFromAltitude(altitude);
-  if (enabled.includes(expected)) return expected;
-  return current && enabled.includes(current) ? current : enabled[0];
-};
 
 const InputField = ({
   label,
@@ -194,40 +142,35 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
   const [formErrors, setFormErrors] = useState<{ model?: string; vesselName?: string }>({});
   const [modelList, setModelList] = useState<string[]>([]);
   const [defaults, setDefaults] = useState<LotusimDefaults | null>(null);
+  const {
+    draft,
+    positionText,
+    powerProviders,
+    physicsModes,
+    physicsConfig,
+    initState,
+    initStateOptions,
+    initStateError,
+    setModel,
+    setName,
+    setSensors,
+    setPowerProviders,
+    setPositionField,
+    handleRenderToggle,
+    setRendererType,
+    setPublishRender,
+    handlePhysicsToggle,
+    handleModeChange,
+    handlePhysicsConfigChange,
+    handleInitStateChange,
+    handleWaypointToggle,
+    patchWaypoint,
+    toAgent,
+  } = useAgentDraft({ initialAgent, clickedLatLng, initialHeading });
 
-  const initialPosition: GeoPoint = initialAgent?.position ?? {
-    latitude: clickedLatLng ? roundToMaxDecimals(clickedLatLng.lat) : 0,
-    longitude: clickedLatLng ? roundToMaxDecimals(clickedLatLng.lng) : 0,
-    altitude: 0,
-  };
-
-  const initialHeadingValue = initialAgent?.heading ?? initialHeading;
-
-  const [powerProviders, setPowerProviders] = useState<DraftPowerProvider[]>(() => entriesToPowerDraft(initialAgent?.powerProviders));
   const powerOn = hasActiveProvider(powerProviders);
   const powerError = getPowerError(powerProviders, defaults?.powerProviders ?? []);
-
-  const [draft, setDraft] = useState<AgentDraft>(() => ({
-    name: initialAgent?.name ?? '',
-    model: initialAgent?.model ?? '',
-    position: initialPosition,
-    heading: initialHeadingValue,
-    physicsInterface: initialAgent?.physicsInterface,
-    renderInterface: initialAgent?.renderInterface,
-    // Scenarios saved before the backend kept the limits have none.
-    waypointInterface: initialAgent?.waypointInterface && {
-      ...DEFAULT_WAYPOINT_LIMITS,
-      ...initialAgent.waypointInterface,
-    },
-    sensors: entriesToDraft(initialAgent?.sensors ?? [])
-  }));
-
-  const [positionText, setPositionText] = useState<PositionText>(() => ({
-    latitude: String(initialPosition.latitude ?? 0),
-    longitude: String(initialPosition.longitude ?? 0),
-    altitude: String(initialPosition.altitude ?? 0),
-    heading: String(roundToMaxDecimals(initialHeadingValue ?? 0)),
-  }));
+  const sensorsError = getSensorsError(draft.sensors);
 
   useEffect(() => {
     listModels()
@@ -235,31 +178,11 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
       .catch((err) => console.error('Error fetching models:', err));
   }, []);
 
-  useEffect(() => { getDefaults().then(setDefaults); }, []);
-
   useEffect(() => {
-    if (!draft.model) return;
-    let cancelled = false;
-    getModelInfo(draft.model).then((info) => {
-      if (cancelled || !info) return;
-      setDraft((prev) => {
-        const added = prev.sensors.filter((s) => !s.fromModel);
-        const wasOn = new Map(prev.sensors.filter((s) => s.fromModel).map((s) => [s.name, s.enabled !== false]));
-        const fromModel: DraftSensor[] = info.sensors.map((m) => ({
-          name: m.name, type: m.type, fromModel: true, enabled: wasOn.get(m.name) ?? true, details: m.details,
-        }));
-        return { ...prev, sensors: [...fromModel, ...added] };
-      });
-      setPowerProviders((prev) => {
-        const added = prev.filter((p) => !p.fromModel);
-        const wasOn = new Map(prev.filter((p) => p.fromModel).map((p) => [p.name, p.enabled !== false]));
-        const fromModel: DraftPowerProvider[] = info.powerProviders.map((m) => ({
-          name: m.name, type: m.type, fromModel: true, enabled: wasOn.get(m.name) ?? true, details: m.details }));
-        return [...fromModel, ...added];
-      });
-    });
-    return () => { cancelled = true; };
-  }, [draft.model]);
+    getDefaults()
+      .then(setDefaults)
+      .catch((err) => console.error('Error fetching the defaults:', err));
+  }, []);
 
   // check name not taken
   const takenNames = new Set(
@@ -268,168 +191,13 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
   const nameTaken = draft.name.trim() !== '' && takenNames.has(normalizeName(draft.name));
   const nameError = formErrors.vesselName ?? (nameTaken ? NAME_TAKEN_MESSAGE : undefined);
 
-  const physicsModes: PhysicsModes = {
-    aerial: draft.physicsInterface?.domains.some((d) => d.domain === DomainType.Aerial) ?? false,
-    surface: draft.physicsInterface?.domains.some((d) => d.domain === DomainType.Surface) ?? false,
-    underwater: draft.physicsInterface?.domains.some((d) => d.domain === DomainType.Underwater) ?? false,
-  };
-
-  const physicsConfig: PhysicsConfig = {
-    aerial: { interfaceType: '', uri: '', thrusters: [] },
-    surface: { interfaceType: '', uri: '', thrusters: [] },
-    underwater: { interfaceType: '', uri: '', thrusters: [] },
-  };
-  for (const dc of draft.physicsInterface?.domains ?? []) {
-    const key = dc.domain.toLowerCase() as PhysicsMode;
-    physicsConfig[key] = {
-      interfaceType: dc.interfaceType,
-      uri: dc.interfaceParams.uri,
-      thrusters: dc.interfaceParams.thrusters,
-    };
-  }
-
-  const initState = (() => {
-    const d = draft.physicsInterface?.initDomain;
-    return d ? d.charAt(0) + d.slice(1).toLowerCase() : '';
-  })();
-
-  const initStateOptions = (Object.entries(physicsModes) as [PhysicsMode, boolean][])
-    .filter(([, enabled]) => enabled)
-    .map(([mode]) => mode.charAt(0).toUpperCase() + mode.slice(1));
-
-  // error when the chosen initial state doesn't match the vessel altitude
-  const altitudeValue = toNumber(positionText.altitude);
-  const expectedInitDomain = domainFromAltitude(altitudeValue);
-  const initStateMismatch =
-    !!draft.physicsInterface &&
-    draft.physicsInterface.domains.length > 0 &&
-    draft.physicsInterface.initDomain !== expectedInitDomain;
-  const initStateError = initStateMismatch
-    ? `Initial state doesn't match the altitude (${altitudeValue})`
-    : undefined;
-
-  const sensorsError = getSensorsError(draft.sensors);
-
-  const toDomainType = (mode: PhysicsMode) =>
-    DomainType[mode.charAt(0).toUpperCase() + mode.slice(1) as keyof typeof DomainType];
-
   const handleModelChange = (model: string) => {
-    // default the vessel name to the model name, unless the user has typed their own name
-    const nameIsAuto = draft.name.trim() === '' || draft.name === draft.model;
-    setDraft((prev) => {
-      const rendererIsAuto = 
-        !!prev.renderInterface &&
-        (prev.renderInterface.rendererType === '' || prev.renderInterface.rendererType === prev.model);
-      return {
-        ...prev,
-        model,
-        ...(nameIsAuto && { name: model }),
-        ...(rendererIsAuto && { renderInterface: { ...prev.renderInterface!, rendererType: model } }),
-      };
-    });
+    const nameChanged = setModel(model);
     setFormErrors((prev) => ({
       ...prev,
       ...(model && { model: undefined }),
-      ...(nameIsAuto && model && { vesselName: undefined }),
+      ...(nameChanged && model && { vesselName: undefined }),
     }));
-  };
-
-  const handlePositionChange = (
-    e: React.ChangeEvent<HTMLInputElement>,
-    field: PositionField
-  ) => {
-    const input = e.target.value;
-    if (!NUMBER_INPUT_RE.test(input)) return;
-    const decimals = input.split('.')[1]?.length ?? 0; // decimals are rounded to MAX DECIMALS
-    const value = decimals > MAX_DECIMALS ? String(roundToMaxDecimals(parseFloat(input))) : input;
-    setPositionText((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const handlePhysicsToggle = (checked: boolean) => {
-    setDraft((prev) => ({
-      ...prev,
-      physicsInterface: checked
-        ? prev.physicsInterface ?? { initDomain: DomainType.Surface, domains: [] }
-        : undefined,
-      ...(checked && { waypointInterface: undefined }),
-    }));
-  };
-
-  const handleWaypointToggle = (enabled: boolean) => {
-    setDraft((prev) => ({
-      ...prev,
-      waypointInterface: enabled
-        ? prev.waypointInterface ?? {
-            enabled: true,
-            loop: true,
-            ...DEFAULT_WAYPOINT_LIMITS,
-            mode: '',
-          }
-        : undefined,
-      ...(enabled && { physicsInterface: undefined }),
-    }));
-  };
-
-  const handleModeChange = (mode: PhysicsMode, enabled: boolean) => {
-    const altitude = toNumber(positionText.altitude);
-    setDraft((prev) => {
-      const domainType = toDomainType(mode);
-      const existing = prev.physicsInterface?.domains ?? [];
-      const domains = enabled
-        ? existing.some((d) => d.domain === domainType)
-          ? existing
-          : [...existing, { domain: domainType, interfaceType: '', interfaceParams: { uri: '', thrusters: [] } }]
-        : existing.filter((d) => d.domain !== domainType);
-      const initDomain = pickInitDomain(
-        domains.map((d) => d.domain),
-        altitude,
-        prev.physicsInterface?.initDomain
-      );
-      return { ...prev, physicsInterface: { initDomain, domains } };
-    });
-  };
-
-  const handlePhysicsConfigChange = (
-    mode: PhysicsMode,
-    field: keyof PhysicsModeConfig,
-    value: string | { name: string }[]
-  ) => {
-    setDraft((prev) => {
-      const domainType = toDomainType(mode);
-      const domains = [...(prev.physicsInterface?.domains ?? [])];
-      const idx = domains.findIndex((d) => d.domain === domainType);
-      if (idx < 0) return prev;
-      const existing = domains[idx];
-      if (field === 'interfaceType') {
-        const interfaceType = value as string;
-        const defaults = interfaceType === XDYN_WEBSOCKET ? XDYN_DEFAULTS[mode] : undefined;
-        const params = existing.interfaceParams;
-        domains[idx] = {
-          ...existing,
-          interfaceType,
-          interfaceParams: defaults // only if not filled
-            ? {
-                ...params,
-                uri: params.uri || defaults.uri,
-                thrusters: params.thrusters.every((t) => !t.name.trim()) ? defaults.thrusters : params.thrusters,
-              }
-            : params,
-        };
-      } else {
-        domains[idx] = { ...existing, interfaceParams: { ...existing.interfaceParams, [field]: value } };
-      }
-      return { ...prev, physicsInterface: { ...prev.physicsInterface!, domains } };
-    });
-  };
-
-  const handleInitStateChange = (value: string) => {
-    setDraft((prev) => {
-      if (!prev.physicsInterface) return prev;
-      const initDomain = value
-        ? DomainType[value as keyof typeof DomainType]
-        : prev.physicsInterface.initDomain;
-      return { ...prev, physicsInterface: { ...prev.physicsInterface, initDomain } };
-    });
   };
 
   const handleAddVessel = () => {
@@ -438,22 +206,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
     if (!draft.name.trim()) errors.vesselName = 'Vessel name is required';
     if (Object.keys(errors).length > 0) { setFormErrors(errors); return; }
     if (initStateError || sensorsError || powerError) return;
-    const entries = draftToEntries(draft.sensors, powerOn);
-    const powerEntries = draftToPowerEntries(powerProviders);
-    onAddVessel(
-      new Agent({
-        ...draft,
-        position: {
-          ...draft.position,
-          latitude: toNumber(positionText.latitude),
-          longitude: toNumber(positionText.longitude),
-          altitude: toNumber(positionText.altitude),
-        },
-        heading: toNumber(positionText.heading),
-        sensors: entries.length ? entries : undefined,
-        powerProviders: powerEntries.length ? powerEntries : undefined
-      })
-    );
+    onAddVessel(toAgent());
     onClose();
   };
 
@@ -488,7 +241,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
                   label="Vessel Name"
                   value={draft.name}
                   onChange={(e) => {
-                    setDraft((prev) => ({ ...prev, name: e.target.value }));
+                    setName(e.target.value);
                     if (e.target.value.trim())
                       setFormErrors((prev) => ({ ...prev, vesselName: undefined }));
                   }}
@@ -503,7 +256,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
             <Typography variant="h6" fontWeight="bold" mb={1}>
               Position
             </Typography>
-            <PositionFields position={positionText} onChange={handlePositionChange} />
+            <PositionFields position={positionText} onChange={(e, field) => setPositionField(field, e.target.value)} />
           </Grid>
         </Grid>
 
@@ -514,22 +267,11 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
           <Box sx={{ flex: 1.5, minWidth: 0 }}>
             <VesselRenderingSection
               enabled={!!draft.renderInterface?.enabled}
-              onToggle={(checked) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  renderInterface: checked
-                    ? { enabled: true, rendererType: prev.renderInterface?.rendererType || prev.model, publishRender: prev.renderInterface?.publishRender ?? true }
-                    : prev.renderInterface ? { ...prev.renderInterface, enabled: false } : undefined,
-                }))
-              }
+              onToggle={handleRenderToggle}
               rendererType={draft.renderInterface?.rendererType ?? ''}
-              onRendererTypeChange={(v) =>
-                setDraft((prev) => ({ ...prev, renderInterface: { ...prev.renderInterface!, rendererType: v } }))
-              }
+              onRendererTypeChange={setRendererType}
               publishRender={draft.renderInterface?.publishRender ?? false}
-              onPublishRenderChange={(v) =>
-                setDraft((prev) => ({ ...prev, renderInterface: { ...prev.renderInterface!, publishRender: v } }))
-              }
+              onPublishRenderChange={setPublishRender}
             />
           </Box>
           <Box sx={{ flex: 2, minWidth: 0 }}>
@@ -549,9 +291,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
           <Box sx={{ flex: 2, minWidth: 0 }}>
             <VesselWaypointSection
               state={draft.waypointInterface}
-              onChange={(patch) =>
-                setDraft((prev) => ({ ...prev, waypointInterface: { ...prev.waypointInterface!, ...patch } }))
-              }
+              onChange={patchWaypoint}
               onToggle={handleWaypointToggle}
               onEnterPickMode={onEnterWaypointPickMode}
             />
@@ -572,7 +312,7 @@ export const AddVesselMenu: React.FC<AddVesselMenuProps> = ({
           </Typography>
           <VesselSensorsSection
             sensors={draft.sensors}
-            onChange={(sensors) => setDraft((prev) => ({ ...prev, sensors }))}
+            onChange={setSensors}
             catalog={defaults.sensors}
             sensorPower={defaults.sensorPower}
             powerEnabled={powerOn}
