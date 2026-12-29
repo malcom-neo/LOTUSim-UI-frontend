@@ -14,8 +14,8 @@
 
 import React from 'react';
 import { Polygon, Tooltip } from 'react-leaflet';
-import { Area } from '../../types';
-import { getAreaColor, getAreaLabelSize } from './areaUtils';
+import { Area } from '../../../types';
+import { getAreaColor, getAreaFillColor, getAreaLabelSize } from './areaUtils';
 
 // Memoized: the map re-renders on every mouse move.
 export const AreaLayer: React.FC<{ areas: Area[]; zoomLevel: number }> = React.memo(
@@ -26,7 +26,12 @@ export const AreaLayer: React.FC<{ areas: Area[]; zoomLevel: number }> = React.m
           <Polygon
             key={`${area.areaId}-${idx}`}
             positions={polygon.map((p) => [p.lat, p.lon] as [number, number])}
-            pathOptions={{ color: getAreaColor(area.occupancy), weight: 2, fillOpacity: 0.2 }}
+            pathOptions={{
+              color: getAreaColor(area.occupancy),
+              fillColor: getAreaFillColor(area.occupancy),
+              weight: 2,
+              fillOpacity: 0.2,
+            }}
           >
             <Tooltip permanent direction="center" className="area-label">
               <span style={{ fontSize: getAreaLabelSize(zoomLevel) }}>{area.label}</span>

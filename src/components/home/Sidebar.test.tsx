@@ -16,8 +16,8 @@ vi.mock('../../services/api', () => ({
   getAddress: () => ({ ip: 'localhost', port: 5000 }),
   saveAddress: vi.fn(),
   saveInstance: vi.fn(),
-  startScenario: vi.fn().mockResolvedValue(true),
-  stopScenario: vi.fn().mockResolvedValue(true),
+  startScenario: vi.fn().mockResolvedValue(undefined),
+  stopScenario: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../context/ToastContext', () => ({

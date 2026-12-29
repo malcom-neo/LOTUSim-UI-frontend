@@ -99,16 +99,12 @@ const InstancesDashboard: React.FC = () => {
         processes: {},
       };
 
-      const result = await createInstance(requestBody);
-      if (result) {
-        setError(null);
-        handleDialogClose();
-        fetchInstances();
-      } else {
-        alert('Failed to create instance. Please try again.');
-      }
+      await createInstance(requestBody);
+      setError(null);
+      handleDialogClose();
+      fetchInstances();
     } catch (_error) {
-      alert('Error creating instance');
+      alert('Failed to create instance. Please try again.');
     } finally {
       setCreatingInstance(false);
     }

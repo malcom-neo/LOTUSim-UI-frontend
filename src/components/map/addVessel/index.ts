@@ -8,3 +8,4 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 export { AddVesselMenu } from './AddVesselMenu';
+export { useAddVesselPlacement } from './useAddVesselPlacement';

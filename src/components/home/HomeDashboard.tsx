@@ -34,15 +34,15 @@ import {
   listScenarios,
   listInstances,
   sendMASCommand,
-  saveInstance,
   getRunningScenario,
-  listAreas,
-  createArea,
+  loadMapCenter,
 } from '../../services/api';
+import { deleteVesselCmd, spawnVesselCmd } from '../../services/masCommands';
 import { useToast } from '../../context/ToastContext';
-import { WebSocketClient } from '../../services/websocketClient';
-import { Agent, Area, DiagnosticLog, LogWebSocketMessage, MASCmd, VesselPosition } from '../../types';
+import { Agent } from '../../types';
 import { LogPanel } from './LogPanel';
+import { useInstanceTelemetry } from './useInstanceTelemetry';
+import { useInstanceAreas } from './useInstanceAreas';
 
 /**
  * HomeDashboard Component
@@ -53,70 +53,27 @@ import { LogPanel } from './LogPanel';
  * - Show the world map
  * - Fetches scenarios and instances from the backend APIs, select scenario and instance.
  * - Launch scenario in selected instance.
- * - Fetch and display vessel data on the map based on selected instance.
- * - Establishes and manages a persistent WebSocket connection for live updates.
+ * - Show the selected instance's live vessels and logs (useInstanceTelemetry).
  * - Allows for spawning vessels on the map.
  */
 
-const MAX_TRAIL_POINTS = 50;
-const MAX_LOGS_PER_LEVEL = 100;
+// Default map center in singapore port, until a scenario is launched.
+const DEFAULT_CENTER: [number, number] = [1.2421, 103.7198];
+const DEFAULT_ZOOM = 14;
 
 export const HomeDashboard: React.FC = () => {
-  // Default map center in singapore port. To change based on scenario
-  const defaultCenter: [number, number] = [1.2421, 103.7198];
-  const savedMapCenter = localStorage.getItem('mapCenter');
-  const parsed = savedMapCenter ? JSON.parse(savedMapCenter) : null;
-  const parsedCenter: [number, number] =
-    Array.isArray(parsed) && parsed.length === 2 && parsed.every((v) => typeof v === 'number')
-      ? (parsed as [number, number])
-      : defaultCenter;
+  const [mapCenter] = useState<[number, number]>(() => loadMapCenter() ?? DEFAULT_CENTER);
 
-  const mapSettings = {
-    center: parsedCenter,
-    zoom: 14,
-  };
-
-  const [scenarios, setScenarios] = React.useState<string[]>([]);
-  const [instances, setInstances] = React.useState<string[]>([]);
-  const [VesselPosition, setVesselPosition] = useState<Map<string, VesselPosition>>(new Map());
-
+  const [scenarios, setScenarios] = useState<string[]>([]);
+  const [instances, setInstances] = useState<string[]>([]);
   const [selectedInstance, setSelectedInstance] = useState<string>('');
-  const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
-  const [logs, setLogs] = useState<Record<number, DiagnosticLog[]>>({});
-  const { showError } = useToast();
   const [selectedScenario, setSelectedScenario] = useState<string>('');
+  const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
+  const { showError } = useToast();
 
-  const [trails, setTrails] = useState<Map<string, [number, number][]>>(new Map());
-  const [areas, setAreas] = useState<Area[]>([]);
-
-  /**
-   * Updates the vessel data state when new data is received from the WebSocket.
-   *
-   * @param newData - Array of `VesselPosition` objects received.
-   */
-  const updateVesselPosition = React.useCallback((newData: VesselPosition[]) => {
-    setVesselPosition(new Map(newData.map((v) => [v.vesselName, v]))); 
-
-    setTrails((prev) => {
-      const next = new Map(prev);
-      newData.forEach((v) => {
-        if (v.geoPoint?.latitude == null || v.geoPoint?.longitude == null) return;
-        const point: [number, number] = [v.geoPoint.latitude, v.geoPoint.longitude];
-        const existing = next.get(v.vesselName) ?? [];
-        next.set(v.vesselName, [...existing, point].slice(-MAX_TRAIL_POINTS));
-      });
-      return next;
-    });
-  },[]);
-
-  /**
-   * Clears vessels, trails and the selected scenario after "Clear Simulation".
-   */
-  const handleSimulationCleared = React.useCallback(() => {
-    setVesselPosition(new Map());
-    setTrails(new Map());
-    setSelectedScenario('');
-  }, []);
+  const { vesselPositions, trails, logs, clearVessels, removeVessel, clearLogs } =
+    useInstanceTelemetry(selectedInstance);
+  const { areas, saveArea } = useInstanceAreas(selectedInstance, showError);
 
   /**
    * Fetches scenarios and instances from the backend API.
@@ -156,132 +113,40 @@ export const HomeDashboard: React.FC = () => {
     return () => { cancelled = true; };
   }, [selectedInstance]);
 
-  // Each instance has its own areas.
   React.useEffect(() => {
-    if (!selectedInstance) return;
-    let cancelled = false;
-    listAreas(selectedInstance)
-      .then((loaded) => { if (!cancelled) setAreas(loaded); })
-      .catch((err) => {
-        if (!cancelled) showError(err instanceof Error ? err.message : 'Failed to load areas');
-      });
-    return () => { cancelled = true; };
-  }, [selectedInstance, showError]);
-
-  // Hides the previous instance's areas at once when switching, and an area whose save
-  // finishes after the switch.
-  const instanceAreas = React.useMemo(
-    () => areas.filter((area) => area.instance === selectedInstance),
-    [areas, selectedInstance]
-  );
-
-  React.useEffect(() => {
-    const saved = localStorage.getItem('mapCenter');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every((v) => typeof v === 'number')) {
-          setFlyTo(parsed as [number, number]);
-        }
-      } catch { /* ignore */ }
-    }
+    const saved = loadMapCenter();
+    if (saved) setFlyTo(saved);
   }, []);
 
-  // Websocket is persistent
-  React.useEffect(() => {
-    if (!selectedInstance) return;
-    saveInstance(selectedInstance); // before connection, so client uses the right instance
-    setVesselPosition(new Map()); // clear vessel data when switching instances
-    setTrails(new Map());
-    setLogs({});
-    const ws_client = new WebSocketClient(
-      updateVesselPosition,
-      (logMessage: LogWebSocketMessage) => {
-        const log = logMessage.log;
-        const level = log.status.level;
-        setLogs((prev) => ({
-          ...prev,
-          [level]: [...(prev[level] ?? []), log].slice(-MAX_LOGS_PER_LEVEL),
-        }));
-      },
-    );
-    ws_client.connect();
-    return () => {
-      ws_client.disconnect();
-    };
-  }, [selectedInstance, updateVesselPosition]);
+  /** Clears vessels, trails and the selected scenario after "Clear Simulation". */
+  const handleSimulationCleared = () => {
+    clearVessels();
+    setSelectedScenario('');
+  };
 
-  /**
-   * Sends a command to spawn a new vessel on the selected instance.
-   *
-   * @param model_name - Name of the vessel model to spawn.
-   * @param vessel_name - Name of the vessel.
-   * @param position - Latitude, longitude, altitude, and heading.
-   * @param lotus_param - String containing SDF parameters for the vessel.
-   */
-  const spawnVessel = async (
-    agent: Agent
-  ): Promise<void> => {
+  /** Spawns the agent's vessel on the selected instance. */
+  const spawnVessel = async (agent: Agent): Promise<void> => {
     if (!selectedInstance) {
       showError('No instance selected.');
       return;
     }
-    const cmd: MASCmd = {
-      cmdType: 0,
-      sdfString: agent.generateLotusParamXML(),
-      modelName: agent.model,
-      vesselName:agent.name,
-      entity: 0, // Placeholder. Not used
-      vesselPosition: { // Placeholder. Not used
-        position: { x: 0, y: 0, z: 0 },
-        orientation: { x: 0, y: 0, z: 0, w: 1 },
-      },
-      geoPoint: {
-        latitude: agent.position.latitude ?? 0,
-        longitude: agent.position.longitude ?? 0,
-        altitude: agent.position.altitude ?? 0,
-      },
-      heading: agent.heading ?? 0,
-    };
-
     try {
-      const ok = await sendMASCommand(selectedInstance, cmd);
-      if (!ok) showError(`Failed to spawn vessel: ${agent.name}`);
+      await sendMASCommand(selectedInstance, spawnVesselCmd(agent));
     } catch (err) {
       showError(err instanceof Error ? err.message : `Failed to spawn vessel: ${agent.name}`);
     }
   };
 
-  const deleteVessel = async (vessel_name: string): Promise<void> => {
+  const deleteVessel = async (vesselName: string): Promise<void> => {
     if (!selectedInstance) {
       showError('No instance selected.');
       return;
     }
-    const cmd: MASCmd = {
-      cmdType: 1,
-      vesselName: vessel_name,
-    };
     try {
-      const ok = await sendMASCommand(selectedInstance, cmd);
-      if (!ok) showError(`Failed to delete vessel: ${vessel_name}`);
-      else {
-        setTrails((prev) => { const next = new Map(prev); next.delete(vessel_name); return next; });
-        setVesselPosition((prev) => { const next = new Map(prev); next.delete(vessel_name); return next; });
-      }
+      await sendMASCommand(selectedInstance, deleteVesselCmd(vesselName));
+      removeVessel(vesselName);
     } catch (err) {
-      showError(err instanceof Error ? err.message : `Failed to delete vessel: ${vessel_name}`);
-    }
-  };
-
-  /** Saves a drawn area for the selected instance. Returns false if the backend refused it. */
-  const saveArea = async (area: Omit<Area, 'areaId' | 'instance'>): Promise<boolean> => {
-    try {
-      const saved = await createArea({ ...area, instance: selectedInstance });
-      setAreas((prev) => [saved, ...prev]);
-      return true;
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'Failed to save area');
-      return false;
+      showError(err instanceof Error ? err.message : `Failed to delete vessel: ${vesselName}`);
     }
   };
 
@@ -297,27 +162,25 @@ export const HomeDashboard: React.FC = () => {
           setSelectedInstance={setSelectedInstance}
           selectedScenario={selectedScenario}
           setSelectedScenario={setSelectedScenario}
-          vesselPositions={VesselPosition}
+          vesselPositions={vesselPositions}
           onFlyTo={setFlyTo}
-          onClear={() => {
-            handleSimulationCleared();
-            setSelectedScenario('');
-          }}
+          onClear={handleSimulationCleared}
         />
 
         <Box sx={{ flexGrow: 1 }}>
           <MapComponent
-            {...mapSettings}
-            VesselPosition={VesselPosition}
+            center={mapCenter}
+            zoom={DEFAULT_ZOOM}
+            VesselPosition={vesselPositions}
             trails={trails}
             addVesselFn={selectedInstance ? spawnVessel : undefined}
             removeVesselFn={deleteVessel}
             flyTo={flyTo}
-            areas={instanceAreas}
+            areas={areas}
             onSaveArea={selectedInstance ? saveArea : undefined}
           />
         </Box>
-        <LogPanel logs={logs} onClear={() => setLogs({})} />
+        <LogPanel logs={logs} onClear={clearLogs} />
       </div>
     </div>
   );

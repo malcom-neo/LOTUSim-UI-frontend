@@ -26,41 +26,30 @@
  *
  */
 
-import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
-import { MapContainer, TileLayer, LayersControl, useMapEvent, useMap, Polyline } from 'react-leaflet';
-import type L from 'leaflet';
-import { Fab, Box, Typography } from '@mui/material';
-import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
-import AddIcon from '@mui/icons-material/Add';
-import CheckIcon from '@mui/icons-material/Check';
-import CloseIcon from '@mui/icons-material/Close';
-import UndoIcon from '@mui/icons-material/Undo';
-import { getVesselTrailColor } from './MapMarker';
-
-const FlyToController: React.FC<{ target: [number, number] | null }> = ({ target }) => {
-  const map = useMap();
-  useEffect(() => {
-    if (target) map.flyTo(target, 17);
-  }, [target, map]);
-  return null;
-};
-
+import { useState, useRef, forwardRef, useImperativeHandle } from 'react';
+import { MapContainer, TileLayer, LayersControl, Polyline } from 'react-leaflet';
 import { VesselPosition, Agent, Area } from '../../types';
-import { VesselMarkerComponent } from './MapMarker';
-import { AddVesselMenu } from './addVessel';
-import { MapContextMenu } from './MapContextMenu';
-import { WaypointMapLayer } from './WaypointMapLayer';
-import { AreaLayer } from './AreaLayer';
-import { AreaDrawLayer } from './AreaDrawLayer';
-import { SaveAreaDialog } from './SaveAreaDialog';
+import { AddVesselMenu, useAddVesselPlacement } from './addVessel';
 import {
-  addCorner,
-  isCompleteShape,
-  LatLng,
-  toAreaPolygon,
-  toAreaPolygons,
-  undoCorner,
-} from './areaUtils';
+  AreaDrawLayer,
+  AreaDrawToolbar,
+  AreaLayer,
+  SaveArea,
+  SaveAreaDialog,
+  useAreaDraft,
+} from './areas';
+import {
+  ContextMenuHandler,
+  CursorController,
+  FlyToController,
+  HeadingDragHandler,
+  MapContextMenu,
+  MouseCoordinates,
+  ZoomTracker,
+} from './controls';
+import { LatLng, MapHint } from './shared';
+import { VesselMarkerComponent, getVesselTrailColor } from './vessels';
+import { WaypointMapLayer, WaypointPickToolbar, useWaypointPick } from './waypoints';
 import 'leaflet/dist/leaflet.css';
 import '../../App.css';
 
@@ -78,20 +67,14 @@ interface MapProps {
   trails?: Map<string, [number, number][]>;
   areas?: Area[];
   /** Resolves to true once saved. Without it, the map does not offer to draw areas. */
-  onSaveArea?: (area: Omit<Area, 'areaId' | 'instance'>) => Promise<boolean>;
+  onSaveArea?: SaveArea;
 }
-
-type WaypointPickData = {
-  waypoints: { lat: number; lng: number }[];
-  loop: boolean;
-  onDone: (wps: { lat: number; lng: number }[]) => void;
-};
 
 export interface MapHandle {
   enterWaypointPickMode: (
-    wps: { lat: number; lng: number }[],
+    wps: LatLng[],
     loop: boolean,
-    onDone: (wps: { lat: number; lng: number }[]) => void
+    onDone: (wps: LatLng[]) => void
   ) => void;
 }
 
@@ -108,75 +91,37 @@ export const Map = forwardRef<MapHandle, MapProps>(({
   onSaveArea,
 }, ref) => {
   const [currentZoom, setCurrentZoom] = useState(zoom);
-
   const [contextMenuPosition, setContextMenuPosition] = useState<{ x: number; y: number } | null>(
     null
   );
-  const [clickedLatLng, setClickedLatLng] = useState<{ lat: number; lng: number } | null>(null);
-  const [isAddVesselMenuOpen, setIsAddVesselMenuOpen] = useState(false);
-  const [isHeadingDragMode, setIsHeadingDragMode] = useState(false);
-  const [initialHeading, setInitialHeading] = useState(0);
-  const dragStartRef = useRef<{ lat: number; lng: number } | null>(null);
   const mapRef = useRef<HTMLDivElement | null>(null);
 
-  const [mouseCoords, setMouseCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [waypointPickData, setWaypointPickData] = useState<WaypointPickData | null>(null);
-  const [isPlacingWaypoint, setIsPlacingWaypoint] = useState(false);
+  const vesselPlacement = useAddVesselPlacement();
+  const waypointPick = useWaypointPick(onWaypointPickModeChange);
+  const areaDraft = useAreaDraft(onSaveArea);
 
-  // Shapes of the area being drawn, the last one in progress; null when not drawing.
-  const [areaDraft, setAreaDraft] = useState<LatLng[][] | null>(null);
-  const [isSaveAreaOpen, setIsSaveAreaOpen] = useState(false);
-  const isDrawingArea = areaDraft !== null;
-  const areaPolygons = areaDraft && toAreaPolygons(areaDraft);
-  const currentShape = areaDraft?.[areaDraft.length - 1] ?? [];
+  useImperativeHandle(ref, () => ({ enterWaypointPickMode: waypointPick.enter }));
 
-  const handleEnterWaypointPickMode = (
-    initialWaypoints: { lat: number; lng: number }[],
-    loop: boolean,
-    onDone: (wps: { lat: number; lng: number }[]) => void
-  ) => {
-    setWaypointPickData({ waypoints: initialWaypoints, loop, onDone });
-    setIsPlacingWaypoint(false);
+  const closeContextMenu = () => setContextMenuPosition(null);
+
+  const openContextMenu = (latlng: LatLng, position: { x: number; y: number }) => {
+    vesselPlacement.setClickedLatLng(latlng);
+    setContextMenuPosition(position);
   };
-
-  useImperativeHandle(ref, () => ({ enterWaypointPickMode: handleEnterWaypointPickMode }));
-
-  useEffect(() => {
-    onWaypointPickModeChange?.(waypointPickData !== null);
-  }, [waypointPickData]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const ZoomTracker = () => {
-    useMapEvent('zoom', (e) => setCurrentZoom((e.target as L.Map).getZoom()));
-    return null;
-  };
-
-  const handleCloseContextMenu = () => setContextMenuPosition(null);
 
   const openAddVesselMenu = () => {
-    setIsHeadingDragMode(true);
-    setContextMenuPosition(null);
+    vesselPlacement.startHeadingDrag();
+    closeContextMenu();
   };
 
   const startDrawingArea = () => {
-    setAreaDraft([[]]);
-    setContextMenuPosition(null);
-  };
-
-  const stopDrawingArea = () => {
-    setAreaDraft(null);
-    setIsSaveAreaOpen(false);
-  };
-
-  const saveArea = async (label: string, occupancy: number | null): Promise<boolean> => {
-    if (!onSaveArea || !areaPolygons) return false;
-    const saved = await onSaveArea({ label, occupancy, polygons: areaPolygons });
-    if (saved) stopDrawingArea();
-    return saved;
+    areaDraft.start();
+    closeContextMenu();
   };
 
   const closeAddVesselMenu = () => {
-    setIsAddVesselMenuOpen(false);
-    setContextMenuPosition(null);
+    vesselPlacement.closeMenu();
+    closeContextMenu();
   };
 
   const addVessel = (agent: Agent) => {
@@ -184,72 +129,9 @@ export const Map = forwardRef<MapHandle, MapProps>(({
     closeAddVesselMenu();
   };
 
-  const CursorController = () => {
-    const map = useMap();
-    useEffect(() => {
-      const container = map.getContainer();
-      container.style.cursor = isPlacingWaypoint || isDrawingArea ? 'crosshair' : '';
-      return () => { container.style.cursor = ''; };
-    }, [isPlacingWaypoint, isDrawingArea, map]); // eslint-disable-line react-hooks/exhaustive-deps
-    return null;
-  };
-
-  const MouseCoordinates = () => {
-    useMapEvent('mousemove', (e: { latlng: { lat: number; lng: number } }) =>
-      setMouseCoords(e.latlng)
-    );
-    useMapEvent('mouseout', () => setMouseCoords(null));
-    return null;
-  };
-
-  const HeadingDragHandler = () => {
-    const map = useMap();
-
-    useEffect(() => {
-      if (isHeadingDragMode) map.dragging.disable();
-      else map.dragging.enable();
-      return () => {
-        map.dragging.enable();
-      };
-    }, [isHeadingDragMode, map]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    useMapEvent('mousedown', (e: { latlng: { lat: number; lng: number } }) => {
-      setClickedLatLng(e.latlng);
-      if (!isHeadingDragMode) return;
-      dragStartRef.current = e.latlng;
-    });
-
-    useMapEvent('mouseup', (e: { latlng: { lat: number; lng: number } }) => {
-      if (!isHeadingDragMode || !dragStartRef.current) return;
-      const dx = e.latlng.lng - dragStartRef.current.lng;
-      const dy = e.latlng.lat - dragStartRef.current.lat;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const heading = dist > 0.00001 ? (90 - (Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360 : 0;
-      setInitialHeading(heading);
-      setIsHeadingDragMode(false);
-      setIsAddVesselMenuOpen(true);
-      dragStartRef.current = null;
-    });
-
-    return null;
-  };
-
-  const MapRightClickHandler = () => {
-    useMapEvent('contextmenu', (e: L.LeafletMouseEvent) => {
-      if (waypointPickData || isDrawingArea) return;
-      if (!addVesselFn && !onSaveArea) return; // the menu would only offer Cancel
-      const mapBounds = mapRef.current?.getBoundingClientRect();
-      if (mapBounds) {
-        setClickedLatLng(e.latlng);
-        setContextMenuPosition({
-          x: e.originalEvent.clientX - mapBounds.left,
-          y: e.originalEvent.clientY - mapBounds.top,
-        });
-      }
-    });
-    return null;
-  };
-
+  // Not while another mode uses clicks, nor when the menu would only offer Cancel.
+  const contextMenuEnabled =
+    !waypointPick.pick && !areaDraft.isDrawing && !!(addVesselFn || onSaveArea);
 
   return (
     <div
@@ -257,7 +139,8 @@ export const Map = forwardRef<MapHandle, MapProps>(({
       style={{
         position: 'relative',
         height: '100%',
-        cursor: isHeadingDragMode || isPlacingWaypoint ? 'crosshair' : undefined,
+        cursor:
+          vesselPlacement.isHeadingDragMode || waypointPick.isPlacing ? 'crosshair' : undefined,
       }}
     >
       <MapContainer
@@ -286,31 +169,32 @@ export const Map = forwardRef<MapHandle, MapProps>(({
           </BaseLayer>
         </LayersControl>
 
-        <ZoomTracker />
+        <ZoomTracker onZoom={setCurrentZoom} />
         <FlyToController target={flyTo ?? null} />
-        <CursorController />
-        <HeadingDragHandler />
-        <MapRightClickHandler />
-        <MouseCoordinates />
+        <CursorController crosshair={waypointPick.isPlacing || areaDraft.isDrawing} />
+        <HeadingDragHandler
+          active={vesselPlacement.isHeadingDragMode}
+          onMouseDown={vesselPlacement.setClickedLatLng}
+          onHeadingSet={vesselPlacement.finishHeadingDrag}
+        />
+        <ContextMenuHandler
+          enabled={contextMenuEnabled}
+          containerRef={mapRef}
+          onOpen={openContextMenu}
+        />
+        <MouseCoordinates portalTarget={mapRef} />
+
         {areas && <AreaLayer areas={areas} zoomLevel={currentZoom} />}
-        {areaDraft && (
-          <AreaDrawLayer
-            shapes={areaDraft}
-            onAddCorner={(corner) => setAreaDraft((prev) => prev && addCorner(prev, corner))}
-          />
+        {areaDraft.shapes && (
+          <AreaDrawLayer shapes={areaDraft.shapes} onAddCorner={areaDraft.addCorner} />
         )}
-        {waypointPickData && (
+        {waypointPick.pick && (
           <WaypointMapLayer
-            waypoints={waypointPickData.waypoints}
-            loop={waypointPickData.loop}
+            waypoints={waypointPick.pick.waypoints}
+            loop={waypointPick.pick.loop}
             color="red"
-            isPlacing={isPlacingWaypoint}
-            onPlace={(lat, lng) => {
-              setWaypointPickData((prev) =>
-                prev ? { ...prev, waypoints: [...prev.waypoints, { lat, lng }] } : null
-              );
-              setIsPlacingWaypoint(false);
-            }}
+            isPlacing={waypointPick.isPlacing}
+            onPlace={waypointPick.place}
           />
         )}
 
@@ -342,234 +226,53 @@ export const Map = forwardRef<MapHandle, MapProps>(({
             position={contextMenuPosition}
             onAdd={addVesselFn ? openAddVesselMenu : undefined}
             onDrawArea={onSaveArea ? startDrawingArea : undefined}
-            onClose={handleCloseContextMenu}
+            onClose={closeContextMenu}
           />
         )}
 
-        {isAddVesselMenuOpen && (
+        {vesselPlacement.isMenuOpen && (
           <AddVesselMenu
-            open={isAddVesselMenuOpen && !waypointPickData}
+            open={vesselPlacement.isMenuOpen && !waypointPick.pick}
             onClose={closeAddVesselMenu}
             onAddVessel={addVessel}
-            clickedLatLng={clickedLatLng}
-            initialHeading={initialHeading}
-            onEnterWaypointPickMode={handleEnterWaypointPickMode}
+            clickedLatLng={vesselPlacement.clickedLatLng}
+            initialHeading={vesselPlacement.initialHeading}
+            onEnterWaypointPickMode={waypointPick.enter}
           />
         )}
       </MapContainer>
 
-      {isHeadingDragMode && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(15, 23, 42, 0.85)',
-            color: '#e2e8f0',
-            padding: '6px 16px',
-            borderRadius: 20,
-            fontSize: 13,
-            pointerEvents: 'none',
-            zIndex: 1000,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Click and drag to set vessel heading
-        </div>
-      )}
+      {vesselPlacement.isHeadingDragMode && <MapHint>Click and drag to set vessel heading</MapHint>}
 
-      {isPlacingWaypoint && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(15, 23, 42, 0.85)',
-            color: '#e2e8f0',
-            padding: '6px 16px',
-            borderRadius: 20,
-            fontSize: 13,
-            pointerEvents: 'none',
-            zIndex: 1000,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Click on the map to place waypoint
-        </div>
-      )}
+      {waypointPick.isPlacing && <MapHint>Click on the map to place waypoint</MapHint>}
 
-      {areaDraft && (
-        <Box
-          sx={{
-            position: 'absolute',
-            top: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 1,
-            zIndex: 1000,
-          }}
-        >
-          <Typography
-            variant="body2"
-            sx={{
-              background: 'rgba(15, 23, 42, 0.85)',
-              color: '#e2e8f0',
-              px: 2,
-              py: 0.75,
-              borderRadius: 10,
-              pointerEvents: 'none',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {toAreaPolygon(currentShape)
-              ? `Shape ${areaDraft.length}: click on the map to add corners (${currentShape.length})`
-              : 'An area cannot cross 180° longitude. Undo the last corner.'}
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1 }}>
-            <Fab
-              variant="extended"
-              size="small"
-              onClick={() => setAreaDraft((prev) => prev && undoCorner(prev))}
-              disabled={areaDraft.length === 1 && currentShape.length === 0}
-            >
-              <UndoIcon sx={{ mr: 0.5 }} />
-              Undo
-            </Fab>
-            <Fab
-              variant="extended"
-              size="small"
-              color="primary"
-              onClick={() => setAreaDraft((prev) => prev && [...prev, []])}
-              disabled={!isCompleteShape(currentShape)}
-              sx={{ whiteSpace: 'nowrap' }}
-            >
-              <AddIcon sx={{ mr: 0.5 }} />
-              Add shape
-            </Fab>
-            <Fab
-              variant="extended"
-              size="small"
-              color="success"
-              onClick={() => setIsSaveAreaOpen(true)}
-              disabled={!areaPolygons}
-            >
-              <CheckIcon sx={{ mr: 0.5 }} />
-              Finish
-            </Fab>
-            <Fab variant="extended" size="small" onClick={stopDrawingArea}>
-              <CloseIcon sx={{ mr: 0.5 }} />
-              Cancel
-            </Fab>
-          </Box>
-        </Box>
-      )}
-
-      {isDrawingArea && (
-        <SaveAreaDialog
-          open={isSaveAreaOpen}
-          onClose={() => setIsSaveAreaOpen(false)}
-          onSave={saveArea}
+      {areaDraft.shapes && (
+        <AreaDrawToolbar
+          shapes={areaDraft.shapes}
+          canFinish={!!areaDraft.polygons}
+          onUndo={areaDraft.undo}
+          onAddShape={areaDraft.addShape}
+          onFinish={areaDraft.openSave}
+          onCancel={areaDraft.stop}
         />
       )}
 
-      {waypointPickData && (
-        <Box
-          sx={{
-            position: 'absolute',
-            right: 16,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 1.5,
-            zIndex: 1000,
-          }}
-        >
-          <Fab
-            variant="extended"
-            color={isPlacingWaypoint ? 'secondary' : 'primary'}
-            onClick={() => setIsPlacingWaypoint(true)}
-            disabled={isPlacingWaypoint}
-            sx={{ whiteSpace: 'nowrap' }}
-          >
-            <AddLocationAltIcon sx={{ mr: 1 }} />
-            {isPlacingWaypoint ? 'Click map…' : 'Add Waypoint'}
-          </Fab>
-
-          {waypointPickData.waypoints.length > 0 && (
-            <Typography
-              variant="caption"
-              sx={{
-                background: 'rgba(15, 23, 42, 0.75)',
-                color: '#e2e8f0',
-                px: 1.5,
-                py: 0.5,
-                borderRadius: 10,
-                pointerEvents: 'none',
-              }}
-            >
-              {waypointPickData.waypoints.length}{' '}
-              {waypointPickData.waypoints.length === 1 ? 'waypoint' : 'waypoints'}
-            </Typography>
-          )}
-
-          <Fab
-            variant="extended"
-            color="success"
-            size="small"
-            onClick={() => {
-              waypointPickData.onDone(waypointPickData.waypoints);
-              setWaypointPickData(null);
-              setIsPlacingWaypoint(false);
-            }}
-            sx={{ whiteSpace: 'nowrap' }}
-          >
-            <CheckIcon sx={{ mr: 0.5 }} />
-            Done
-          </Fab>
-
-          <Fab
-            variant="extended"
-            size="small"
-            onClick={() => {
-              setWaypointPickData(null);
-              setIsPlacingWaypoint(false);
-            }}
-            sx={{ whiteSpace: 'nowrap' }}
-          >
-            <CloseIcon sx={{ mr: 0.5 }} />
-            Cancel
-          </Fab>
-        </Box>
+      {areaDraft.isDrawing && (
+        <SaveAreaDialog
+          open={areaDraft.isSaveOpen}
+          onClose={areaDraft.closeSave}
+          onSave={areaDraft.save}
+        />
       )}
 
-      {mouseCoords && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 24,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(15, 23, 42, 0.75)',
-            color: '#e2e8f0',
-            padding: '5px 14px',
-            borderRadius: 20,
-            fontSize: 12,
-            fontFamily: 'monospace',
-            backdropFilter: 'blur(4px)',
-            pointerEvents: 'none',
-            zIndex: 1000,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {mouseCoords.lat.toFixed(6)}, {(((mouseCoords.lng % 360) + 540) % 360 - 180).toFixed(6)}
-        </div>
+      {waypointPick.pick && (
+        <WaypointPickToolbar
+          count={waypointPick.pick.waypoints.length}
+          isPlacing={waypointPick.isPlacing}
+          onStartPlacing={waypointPick.startPlacing}
+          onDone={waypointPick.done}
+          onCancel={waypointPick.cancel}
+        />
       )}
     </div>
   );

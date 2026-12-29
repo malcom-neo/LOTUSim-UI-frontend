@@ -16,14 +16,14 @@
  * This module provides the `WebSocketClient` class to connect to the backend WebSocket server.
  *
  * Features:
- * - Connects to the server using IP and port from `getAddress()`.
+ * - Connects to the server at the saved address (`wsUrl()`).
  * - Sends client instance name to the server.
  * - Receives and validates `VesselPosition[]` messages.
  * - Provides a callback mechanism to handle incoming vessel data.
  *
  */
 
-import { getAddress, getInstance } from './api';
+import { getInstance, wsUrl } from './api';
 import { LogWebSocketMessage, VesselPosition } from '../types';
 
 /**
@@ -58,9 +58,7 @@ export class WebSocketClient {
       console.log('WebSocket is already connected.');
       return;
     }
-    const address = getAddress();
-
-    this.ws = new WebSocket(`ws://${address.ip}:${address.port}`);
+    this.ws = new WebSocket(wsUrl());
 
     this.ws.onopen = () => {
       console.log('Connected to WebSocket server');

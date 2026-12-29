@@ -11,6 +11,8 @@ import { describe, it, expect } from 'vitest';
 import {
   addCorner,
   countDistinctCorners,
+  getAreaColor,
+  getAreaFillColor,
   getAreaLabelSize,
   toAreaPolygon,
   toAreaPolygons,
@@ -86,5 +88,15 @@ describe('drawing several shapes', () => {
   it('saves nothing while a shape is unfinished', () => {
     expect(toAreaPolygons([[]])).toBeNull();
     expect(toAreaPolygons([triangle, [a, b]])).toBeNull();
+  });
+});
+
+describe('getAreaFillColor', () => {
+  it('is grey once the area is fully occupied', () => {
+    expect(getAreaFillColor(100)).toBe('hsl(0, 0%, 50%)');
+  });
+
+  it.each([0, 50, 99, null])('matches the outline at %s', (occupancy) => {
+    expect(getAreaFillColor(occupancy)).toBe(getAreaColor(occupancy));
   });
 });

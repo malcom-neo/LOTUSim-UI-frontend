@@ -34,7 +34,7 @@ import ImageList from '@mui/material/ImageList';
 import ImageListItem from '@mui/material/ImageListItem';
 import ImageListItemBar from '@mui/material/ImageListItemBar';
 import IconButton from '@mui/material/IconButton';
-import { getAddress } from '../../services/api';
+import { modelPreviewUrl } from '../../services/api';
 import { useTheme, useMediaQuery } from '@mui/material';
 
 interface ModelPanelsProps {
@@ -73,8 +73,6 @@ const ModelPanels: React.FC<ModelPanelsProps> = ({ modelNameList, handleDelete }
     );
   }
 
-  const { ip, port } = getAddress();
-
   return (
     <ImageList style={{ width: '100%', height: '100%' }} cols={cols} rowHeight={300}>
       {models.map((modelName) => (
@@ -83,7 +81,7 @@ const ModelPanels: React.FC<ModelPanelsProps> = ({ modelNameList, handleDelete }
           style={{ height: '500px', width: '100%', overflow: 'hidden' }}
         >
           <img
-            src={`http://${ip}:${port}/models/${modelName}/preview`}
+            src={modelPreviewUrl(modelName)}
             alt={modelName}
             loading="lazy"
             style={{

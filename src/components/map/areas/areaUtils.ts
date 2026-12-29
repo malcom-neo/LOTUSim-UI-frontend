@@ -7,12 +7,9 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-import { AreaPoint } from '../../types';
+import { AreaPoint } from '../../../types';
+import { LatLng } from '../shared';
 
-export interface LatLng {
-  lat: number;
-  lng: number;
-}
 
 /** An area needs at least this many different corners. */
 export const MIN_AREA_CORNERS = 3;
@@ -63,6 +60,10 @@ export const toAreaPolygons = (shapes: LatLng[][]): AreaPoint[][] | null => {
 /** Green (0, free) to red (100, fully occupied); blue when the occupancy is unknown. */
 export const getAreaColor = (occupancy: number | null): string =>
   occupancy === null ? 'hsl(210, 80%, 45%)' : `hsl(${120 - occupancy * 1.2}, 80%, 40%)`;
+
+/** Fill of an area: its outline colour, but grey once it is fully occupied. */
+export const getAreaFillColor = (occupancy: number | null): string =>
+  occupancy !== null && occupancy >= 100 ? 'hsl(0, 0%, 50%)' : getAreaColor(occupancy);
 
 /**
  * Font size of an area's label, in pixels: 14 at the default zoom (14), 2 less for each level
