@@ -17,7 +17,7 @@
           src = ./.;
           nodejs = pkgs.nodejs_22;
 
-          npmDepsHash = "sha256-ZJkUArjMaL/tO4tpPedrXIgbnexbLGw4RS/IK09fEa8=";
+          npmDepsHash = "sha256-T6RhONMxHESCeTJIH2ki0PmD8G7zdUxtRwjZCPYyjVI=";
 
           # .gitignore lists /dist, so npmInstallHook's default "npm pack" copy
           # would drop the build output — install it explicitly instead.
