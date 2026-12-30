@@ -32,8 +32,6 @@ import BuildIcon from '@mui/icons-material/Build';
 const HelpButton: React.FC = () => {
   const [open, setOpen] = useState(false);
 
-  const handleClose = () => setOpen(false);
-
   return (
     <>
       <Tooltip title="Help and user guide">
