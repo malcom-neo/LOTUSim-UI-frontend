@@ -14,6 +14,7 @@ import {
   Checkbox,
   TextField,
   FormControl,
+  FormHelperText,
   InputLabel,
   Select,
   MenuItem,
@@ -22,7 +23,18 @@ import {
 import { Thruster } from '../../../types';
 import { PhysicsMode, PhysicsModeConfig, PhysicsConfig, PhysicsModes } from './generateLotusParamXML';
 
-const interfaceTypes = ['XDynWebsocket', 'ROS2Interface'];
+export const XDYN_WEBSOCKET = 'XDynWebsocket';
+const interfaceTypes = [XDYN_WEBSOCKET, 'ROS2Interface'];
+
+// defaults filled in when XDynWebsocket is chosen for a physics mode
+export const XDYN_DEFAULTS: Partial<Record<PhysicsMode, { uri: string; thrusters: { name: string }[] }>> = {
+  surface: { uri: '127.0.0.1:12345', thrusters: [{ name: 'propeller' }] },
+  underwater: { uri: '127.0.0.1:12346', thrusters: [{ name: 'propeller' }] },
+}; // from LOTUSim's default physics
+
+// from LOTUSim's default
+export const UNDERWATER_BELOW = -10;
+export const AERIAL_ABOVE = 10;
 const physicsModeKeys: PhysicsMode[] = ['aerial', 'surface', 'underwater'];
 
 interface VesselPhysicsSectionProps {
@@ -35,6 +47,7 @@ interface VesselPhysicsSectionProps {
   initState: string;
   onInitStateChange: (v: string) => void;
   initStateOptions: string[];
+  initStateError?: string;
 }
 
 export const VesselPhysicsSection: React.FC<VesselPhysicsSectionProps> = ({
@@ -47,6 +60,7 @@ export const VesselPhysicsSection: React.FC<VesselPhysicsSectionProps> = ({
   initState,
   onInitStateChange,
   initStateOptions,
+  initStateError,
 }) => (
   <Box sx={{ border: '1px solid #ccc', borderRadius: 2, p: 2, mb: 2 }}>
     <FormControlLabel
@@ -73,6 +87,7 @@ export const VesselPhysicsSection: React.FC<VesselPhysicsSectionProps> = ({
                 <FormControl fullWidth sx={{ mt: 2 }}>
                   <InputLabel>Interface Type</InputLabel>
                   <Select
+                    label="Interface Type"
                     value={config[mode].interfaceType}
                     onChange={(e: SelectChangeEvent<string>) =>
                       onConfigChange(mode, 'interfaceType', e.target.value)
@@ -108,9 +123,10 @@ export const VesselPhysicsSection: React.FC<VesselPhysicsSectionProps> = ({
             )}
           </Box>
         ))}
-        <FormControl fullWidth sx={{ mt: 2 }}>
+        <FormControl fullWidth sx={{ mt: 2 }} error={!!initStateError}>
           <InputLabel>Initial State</InputLabel>
           <Select
+            label="Initial State"
             value={initState}
             onChange={(e: SelectChangeEvent<string>) => onInitStateChange(e.target.value)}
           >
@@ -119,6 +135,7 @@ export const VesselPhysicsSection: React.FC<VesselPhysicsSectionProps> = ({
               <MenuItem key={state} value={state}>{state}</MenuItem>
             ))}
           </Select>
+          {initStateError && <FormHelperText>{initStateError}</FormHelperText>}
         </FormControl>
       </>
     )}
